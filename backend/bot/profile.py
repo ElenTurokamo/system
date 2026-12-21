@@ -45,6 +45,7 @@ from aiogram.exceptions import (
 )
 
 from bot import messages as tx
+from bot import keyboards as kb
 from bot.config import FOCUS_OPTIONS, level_from_total_xp, settings, time_of_day_short
 from bot.database import db
 from bot.utils import RETRY_AFTER_CAP_SECONDS, call_with_retries
@@ -434,6 +435,7 @@ async def _edit_in_place(bot: Bot, user: dict, text: str) -> str:
                 text,
                 chat_id=user["profile_chat_id"],
                 message_id=user["profile_message_id"],
+                reply_markup=kb.profile_settings_kb(),
             )
             return _EDIT_OK
         except TelegramForbiddenError:
@@ -543,7 +545,7 @@ async def _replace_profile(bot: Bot, user: dict, text: str) -> bool:
 
     try:
         msg = await call_with_retries(
-            lambda: bot.send_message(chat_id, text, disable_notification=True),
+            lambda: bot.send_message(chat_id, text, reply_markup=kb.profile_settings_kb(), disable_notification=True),
             attempts=attempts,
             delay=settings.profile_retry_delay_seconds,
             what=f"отправка профиля {user_id}",

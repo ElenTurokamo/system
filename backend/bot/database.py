@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
     user_id         INTEGER PRIMARY KEY,
     username        TEXT,
     first_name      TEXT,
+    gender          TEXT,
+    height_cm       INTEGER,
+    weight_kg       REAL,
     registered_at   TEXT,
     time_of_day     TEXT,               -- morning / day / evening / night
     focuses         TEXT DEFAULT '[]',  -- JSON-список ключей из FOCUS_OPTIONS
@@ -191,6 +194,9 @@ class Database:
 
         new_user_columns = {
             "first_name": "TEXT",
+            "gender": "TEXT",
+            "height_cm": "INTEGER",
+            "weight_kg": "REAL",
             "last_reg_message_id": "INTEGER",
             "profile_chat_id": "INTEGER",
             "profile_message_id": "INTEGER",
@@ -308,6 +314,18 @@ class Database:
         )
         await self._conn.commit()
         return await self.get_user(user_id)
+
+    async def set_physical_profile(self, user_id: int, *, gender=None, height_cm=None, weight_kg=None):
+        fields, values = [], []
+        for key, value in (("gender", gender), ("height_cm", height_cm), ("weight_kg", weight_kg)):
+            if value is not None:
+                fields.append(f"{key} = ?")
+                values.append(value)
+        if not fields:
+            return
+        values.append(user_id)
+        await self._conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE user_id = ?", values)
+        await self._conn.commit()
 
     async def set_reg_state(self, user_id: int, state: str):
         await self._conn.execute("UPDATE users SET reg_state = ? WHERE user_id = ?", (state, user_id))
@@ -764,6 +782,11 @@ class Database:
 
         for focus_key in focuses:
             target = target_for_level(focus_key, level)
+            if FOCUS_OPTIONS[focus_key]["kind"] == "physical":
+                history = await self.get_recent_focus_performance(user_id, focus_key, limit=5)
+                if history:
+                    from bot.adaptive import adjusted_target
+                    target = adjusted_target(target, history)
             await self._conn.execute(
                 "INSERT INTO challenge_progress (challenge_id, focus, target) VALUES (?, ?, ?)",
                 (challenge_id, focus_key, target),
@@ -771,6 +794,17 @@ class Database:
 
         await self._conn.commit()
         return challenge_id
+
+    async def get_recent_focus_performance(self, user_id: int, focus_key: str, limit: int = 5) -> list[dict]:
+        cur = await self._conn.execute(
+            """SELECT cp.target, cp.amount, c.status FROM challenge_progress cp
+               JOIN challenges c ON c.id = cp.challenge_id
+               WHERE c.user_id = ? AND cp.focus = ? AND c.status IN
+               ('completed', 'completed_with_photo', 'expired', 'gave_up')
+               ORDER BY c.id DESC LIMIT ?""",
+            (user_id, focus_key, limit),
+        )
+        return [dict(row) for row in await cur.fetchall()]
 
     async def get_active_challenge(self, user_id: int) -> Optional[dict]:
         cur = await self._conn.execute(

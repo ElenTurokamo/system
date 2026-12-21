@@ -1,8 +1,10 @@
 import logging
 
 from aiogram import Bot, F, Router
+from aiogram.filters import BaseFilter
 from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
+from aiogram.fsm.context import FSMContext
 
 from bot import challenge_render
 from bot import guide
@@ -13,10 +15,20 @@ from bot.config import FOCUS_OPTIONS, settings, time_of_day_label
 from bot.database import db
 from bot.registration import finish_registration
 from bot.utils import cancel_scheduled_delete, send_command_message
+from bot.states import ProfileSettings
 
 logger = logging.getLogger(__name__)
 
 router = Router(name="start")
+
+
+class PhysicalInputFilter(BaseFilter):
+    async def __call__(self, message: Message, state: FSMContext) -> bool:
+        current_state = await state.get_state()
+        if current_state in (ProfileSettings.entering_height.state, ProfileSettings.entering_weight.state):
+            return True
+        user = await db.get_user(message.from_user.id)
+        return bool(user and user.get("reg_state") in ("height", "weight"))
 
 GROUP_INSTRUCTIONS = (
     "\n\n— Как привязать группу —\n"
@@ -189,15 +201,10 @@ async def on_focus_done(call: CallbackQuery, bot: Bot):
         return
 
     labels = ", ".join(FOCUS_OPTIONS[f]["label"] for f in selected)
-    await db.set_reg_state(call.from_user.id, "group")
-
-    text = (
-        f"Направления сохранены: {labels} ✅\n\n"
-        "Последний шаг: привяжи бота к группе, чтобы твой прогресс (фото завершённых "
-        "испытаний) публиковался туда и вся команда видела твой рост.\n\n"
-        "Можно сделать это сейчас или позже командой /bind_group внутри нужной группы."
-    )
-    await _advance_step(bot, call.from_user.id, text, kb.group_binding_kb())
+    await db.set_reg_state(call.from_user.id, "gender")
+    await _advance_step(bot, call.from_user.id,
+        f"Направления сохранены: {labels} ✅\n\nВыберите свой пол:",
+        kb.gender_select_kb(None))
     await call.answer()
 
 
@@ -214,7 +221,118 @@ async def group_instructions(call: CallbackQuery):
 
 @router.callback_query(F.data == "group_skip")
 async def group_skip(call: CallbackQuery, bot: Bot):
+    user = await db.get_user(call.from_user.id)
+    if not user or not all((user.get("gender"), user.get("height_cm"), user.get("weight_kg") is not None)):
+        await call.answer("Сначала заполни пол, рост и вес.", show_alert=True)
+        return
     await finish_registration(bot, call.from_user.id)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("gender:"))
+async def on_registration_gender(call: CallbackQuery, bot: Bot):
+    gender = call.data.split(":", 1)[1]
+    if gender not in ("male", "female"):
+        await call.answer()
+        return
+    user = await db.get_user(call.from_user.id)
+    if user and user.get("reg_state") == "done":
+        await db.set_physical_profile(call.from_user.id, gender=gender)
+        fresh = await db.get_user(call.from_user.id)
+        await call.message.edit_text("Это ваши физические показатели\nВыберите параметр для редактирования",
+                                     reply_markup=kb.physical_params_kb(fresh))
+        await call.answer("Пол обновлён ✅")
+        return
+    await db.set_physical_profile(call.from_user.id, gender=gender)
+    await db.set_reg_state(call.from_user.id, "height")
+    await _advance_step(bot, call.from_user.id, "Введите свой рост в сантиметрах (например, 180).", None)
+    await call.answer()
+
+
+@router.message(F.chat.type == "private", F.text, PhysicalInputFilter())
+async def on_registration_physical_input(message: Message, bot: Bot, state: FSMContext):
+    current_state = await state.get_state()
+    if current_state in (ProfileSettings.entering_height.state, ProfileSettings.entering_weight.state):
+        try:
+            value = float(message.text.strip().replace(",", "."))
+        except ValueError:
+            await message.answer("Введи корректное число.")
+            return
+        if current_state == ProfileSettings.entering_height.state:
+            if not value.is_integer() or not 100 <= value <= 250:
+                await message.answer("Рост должен быть целым числом от 100 до 250 см.")
+                return
+            await db.set_physical_profile(message.from_user.id, height_cm=int(value))
+        else:
+            if not 25 <= value <= 350:
+                await message.answer("Вес должен быть от 25 до 350 кг.")
+                return
+            await db.set_physical_profile(message.from_user.id, weight_kg=round(value, 1))
+        await state.clear()
+        await profile.sync_profile_message(bot, message.from_user.id)
+        return
+    user = await db.get_user(message.from_user.id)
+    if not user or user.get("reg_state") not in ("height", "weight"):
+
+        return
+    raw = message.text.strip().replace(",", ".")
+    try:
+        value = float(raw)
+    except ValueError:
+        await message.answer("Введи число. Например: 180.")
+        return
+    if user["reg_state"] == "height":
+        if not 100 <= value <= 250 or not value.is_integer():
+            await message.answer("Рост должен быть целым числом от 100 до 250 см.")
+            return
+        await db.set_physical_profile(message.from_user.id, height_cm=int(value))
+        await db.set_reg_state(message.from_user.id, "weight")
+        await _advance_step(bot, message.from_user.id, "Введите свой вес в килограммах (например, 70).", None)
+        return
+    if not 25 <= value <= 350:
+        await message.answer("Вес должен быть от 25 до 350 кг.")
+        return
+    await db.set_physical_profile(message.from_user.id, weight_kg=round(value, 1))
+    await db.set_reg_state(message.from_user.id, "group")
+    text = ("Физические показатели сохранены ✅\n\nПоследний шаг: привяжи бота к группе, "
+            "чтобы прогресс публиковался там. Это можно сделать сейчас или позже командой /bind_group.")
+    await _advance_step(bot, message.from_user.id, text, kb.group_binding_kb())
+
+
+@router.callback_query(F.data == "profile_params")
+async def profile_params(call: CallbackQuery):
+    user = await db.get_user(call.from_user.id)
+    if not user:
+        await call.answer()
+        return
+    await call.message.edit_text("Это ваши физические показатели\nВыберите параметр для редактирования",
+                                 reply_markup=kb.physical_params_kb(user))
+    await call.answer()
+
+
+@router.callback_query(F.data == "param_back")
+async def profile_params_back(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await profile.sync_profile_message(call.bot, call.from_user.id)
+    await call.answer()
+
+
+@router.callback_query(F.data == "param_gender")
+async def profile_gender_menu(call: CallbackQuery):
+    user = await db.get_user(call.from_user.id)
+    await call.message.edit_text("Выберите свой пол", reply_markup=kb.gender_select_kb(user.get("gender") if user else None))
+    await call.answer()
+
+
+@router.callback_query(F.data.in_({"param_height", "param_weight"}))
+async def profile_numeric_prompt(call: CallbackQuery, state: FSMContext):
+    field = "height" if call.data == "param_height" else "weight"
+    await state.set_state(ProfileSettings.entering_height if field == "height" else ProfileSettings.entering_weight)
+    user = await db.get_user(call.from_user.id)
+    await call.message.edit_text(
+        f"Введите свой {'рост в сантиметрах' if field == 'height' else 'вес в килограммах'}",
+        reply_markup=kb.physical_params_kb(user, active=field),
+    )
     await call.answer()
 
 

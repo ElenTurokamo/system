@@ -174,3 +174,33 @@ def friend_brief_kb(
     )
     rows.append([InlineKeyboardButton(text="⬅ Назад", callback_data=f"flist:page:{page}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def profile_settings_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Параметры", callback_data="profile_params")]])
+
+
+def physical_params_kb(user: dict, active: str | None = None) -> InlineKeyboardMarkup:
+    gender = {"male": "Мужской", "female": "Женский"}.get(user.get("gender"), "—")
+    height = f"{user['height_cm']} см" if user.get("height_cm") else "—"
+    weight = f"{user['weight_kg']:g} кг" if user.get("weight_kg") is not None else "—"
+    labels = {"gender": f"Пол: {gender}", "height": f"Рост: {height}", "weight": f"Вес: {weight}"}
+    callbacks = {"gender": "param_gender", "height": "param_height", "weight": "param_weight"}
+    rows = []
+    for key in ("gender", "height", "weight"):
+        label = labels[key]
+        if key == active:
+            label = f"» {label} «"
+        rows.append([InlineKeyboardButton(text=label, callback_data=callbacks[key])])
+    rows.extend([
+        [InlineKeyboardButton(text="Назад", callback_data="param_back")],
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def gender_select_kb(selected: str | None) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"{'✓ ' if selected == 'male' else ''}Мужской", callback_data="gender:male")],
+        [InlineKeyboardButton(text=f"{'✓ ' if selected == 'female' else ''}Женский", callback_data="gender:female")],
+        [InlineKeyboardButton(text="Назад", callback_data="param_back")],
+    ])
