@@ -280,7 +280,7 @@ _PROJECT_MODULES = (
     "bot.dispatch", "bot.profile", "bot.challenge_render", "bot.scheduler", "bot.completion",
     "bot.guide", "bot.utils", "bot.friends", "bot.failure_policy", "bot.registration",
     "bot.handlers.start", "bot.handlers.challenge", "bot.handlers.misc", "bot.handlers.group",
-    "bot.handlers.friends", "bot.handlers.stats",
+    "bot.handlers.friends", "bot.handlers.stats", "bot.params",
 )
 
 

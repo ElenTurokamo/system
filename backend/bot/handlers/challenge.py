@@ -18,6 +18,8 @@ router = Router(name="challenge")
 
 @router.callback_query(F.data.startswith("focus:"))
 async def on_focus_picked(call: CallbackQuery):
+    # Игрок вернулся к испытанию - дальше числа означают повторения, а не рост/вес.
+    await profile.close_params(call.bot, call.from_user.id)
     _, challenge_id, focus_key = call.data.split(":")
     challenge_id = int(challenge_id)
 

@@ -11,7 +11,24 @@ def time_of_day_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def focus_select_kb(selected: list[str]) -> InlineKeyboardMarkup:
+def back_button(callback_data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text="⬅️ Назад", callback_data=callback_data)
+
+
+def back_kb(callback_data: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[back_button(callback_data)]])
+
+
+def number_step_kb(step: str, keep: str | None) -> InlineKeyboardMarkup:
+    """Шаг регистрации с ручным вводом: «оставить прежнее» (если уже вводили) и «назад"."""
+    rows = []
+    if keep:
+        rows.append([InlineKeyboardButton(text=f"Оставить {keep} ➜", callback_data=f"reg_keep:{step}")])
+    rows.append([back_button(f"reg_back:{step}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def focus_select_kb(selected: list[str], back: str | None = None) -> InlineKeyboardMarkup:
     rows = []
     for key, opt in FOCUS_OPTIONS.items():
         mark = "✅ " if key in selected else "▫️ "
@@ -19,6 +36,8 @@ def focus_select_kb(selected: list[str]) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text=f"{mark}{opt['label']}", callback_data=f"focus_toggle:{key}")]
         )
     rows.append([InlineKeyboardButton(text="Готово ➜", callback_data="focus_done")])
+    if back:
+        rows.append([back_button(back)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -26,6 +45,7 @@ def group_binding_kb() -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="📖 Как привязать группу", callback_data="group_instructions")],
         [InlineKeyboardButton(text="Пропустить ➜", callback_data="group_skip")],
+        [back_button("reg_back:group")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -177,30 +197,26 @@ def friend_brief_kb(
 
 
 def profile_settings_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Параметры", callback_data="profile_params")]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Параметры", callback_data="profile_params")]])
 
 
-def physical_params_kb(user: dict, active: str | None = None) -> InlineKeyboardMarkup:
-    gender = {"male": "Мужской", "female": "Женский"}.get(user.get("gender"), "—")
-    height = f"{user['height_cm']} см" if user.get("height_cm") else "—"
-    weight = f"{user['weight_kg']:g} кг" if user.get("weight_kg") is not None else "—"
-    labels = {"gender": f"Пол: {gender}", "height": f"Рост: {height}", "weight": f"Вес: {weight}"}
-    callbacks = {"gender": "param_gender", "height": "param_height", "weight": "param_weight"}
-    rows = []
-    for key in ("gender", "height", "weight"):
-        label = labels[key]
-        if key == active:
-            label = f"» {label} «"
-        rows.append([InlineKeyboardButton(text=label, callback_data=callbacks[key])])
-    rows.extend([
-        [InlineKeyboardButton(text="Назад", callback_data="param_back")],
-    ])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def gender_select_kb(selected: str | None) -> InlineKeyboardMarkup:
+def physical_params_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"{'✓ ' if selected == 'male' else ''}Мужской", callback_data="gender:male")],
-        [InlineKeyboardButton(text=f"{'✓ ' if selected == 'female' else ''}Женский", callback_data="gender:female")],
-        [InlineKeyboardButton(text="Назад", callback_data="param_back")],
+        [InlineKeyboardButton(text="🧬 Пол", callback_data="params:gender")],
+        [
+            InlineKeyboardButton(text="📏 Рост", callback_data="params:height"),
+            InlineKeyboardButton(text="⚖️ Вес", callback_data="params:weight"),
+        ],
+        [back_button("params:close")],
+    ])
+
+
+def gender_select_kb(selected: str | None, back: str) -> InlineKeyboardMarkup:
+    options = (("male", "👨 Мужской"), ("female", "👩 Женский"))
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=f"{'✅ ' if selected == key else ''}{label}", callback_data=f"gender:{key}")
+            for key, label in options
+        ],
+        [back_button(back)],
     ])

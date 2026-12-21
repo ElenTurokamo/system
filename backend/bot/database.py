@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS users (
     profile_message_id  INTEGER,         -- id закреплённого сообщения-сводки
     failure_chat_id      INTEGER,        -- чат последнего сообщения-отчёта о провале испытания
     failure_message_id   INTEGER,        -- id последнего сообщения-отчёта о провале (удаляется при новом квесте)
+    params_screen        TEXT,           -- открытый экран физических параметров
+    params_expires_at    TEXT,
     guide_sent           INTEGER DEFAULT 0  -- PDF-гайд уже отправлен при регистрации (см. bot/guide.py)
 );
 
@@ -211,6 +213,8 @@ class Database:
             "is_stopped": "INTEGER DEFAULT 0",  # /stop - Система приостановлена, дневные квесты не выдаются
             "consecutive_failures": "INTEGER DEFAULT 0",  # проваленных испытаний подряд (автостоп)
             "streak_frozen": "INTEGER DEFAULT 0",  # серия заморожена первым провалом подряд (см. failure_policy)
+            "params_screen": "TEXT",  # открытый экран физических параметров (см. bot/params.py)
+            "params_expires_at": "TEXT",  # когда забытый экран закрывается сам
             "guide_sent": "INTEGER DEFAULT 0",  # PDF-гайд уже отправлен при регистрации (см. bot/guide.py)
             "group_link": "TEXT",  # ссылка на привязанную группу для строки «Группа» в профиле
         }
@@ -326,6 +330,20 @@ class Database:
         values.append(user_id)
         await self._conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE user_id = ?", values)
         await self._conn.commit()
+
+    async def set_params_screen(self, user_id: int, screen: Optional[str], expires_at: Optional[str] = None):
+        await self._conn.execute(
+            "UPDATE users SET params_screen = ?, params_expires_at = ? WHERE user_id = ?",
+            (screen, expires_at, user_id),
+        )
+        await self._conn.commit()
+
+    async def get_users_with_expired_params(self, now_iso: str) -> list[int]:
+        cur = await self._conn.execute(
+            "SELECT user_id FROM users WHERE params_screen IS NOT NULL AND params_expires_at <= ?",
+            (now_iso,),
+        )
+        return [row[0] for row in await cur.fetchall()]
 
     async def set_reg_state(self, user_id: int, state: str):
         await self._conn.execute("UPDATE users SET reg_state = ? WHERE user_id = ?", (state, user_id))

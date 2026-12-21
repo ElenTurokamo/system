@@ -46,6 +46,7 @@ from aiogram.exceptions import (
 
 from bot import messages as tx
 from bot import keyboards as kb
+from bot import params
 from bot.config import FOCUS_OPTIONS, level_from_total_xp, settings, time_of_day_short
 from bot.database import db
 from bot.utils import RETRY_AFTER_CAP_SECONDS, call_with_retries
@@ -397,6 +398,14 @@ async def _build_profile_text(user: dict) -> str:
     )
 
 
+async def _build_view(user: dict, notice: str | None = None):
+    """Что сейчас должно быть в сообщении профиля: открытый экран параметров или сводка."""
+    screen = params.active_screen(user)
+    if screen:
+        return params.render(user, screen, notice)
+    return await _build_profile_text(user), kb.profile_settings_kb()
+
+
 def _is_message_gone(error_text: str) -> bool:
     """
     True, если текст ошибки Telegram означает, что сообщение профиля больше не
@@ -419,7 +428,7 @@ _EDIT_FAILED = "failed"  # временный сбой/прочее - перео
 _EDIT_FORBIDDEN = "forbidden"  # бот заблокирован игроком - ни edit, ни resend не помогут
 
 
-async def _edit_in_place(bot: Bot, user: dict, text: str) -> str:
+async def _edit_in_place(bot: Bot, user: dict, text: str, markup) -> str:
     """
     Редактирует сообщение профиля на месте, делая не меньше
     settings.profile_retry_attempts (минимум 3) попыток, и возвращает один из
@@ -435,7 +444,7 @@ async def _edit_in_place(bot: Bot, user: dict, text: str) -> str:
                 text,
                 chat_id=user["profile_chat_id"],
                 message_id=user["profile_message_id"],
-                reply_markup=kb.profile_settings_kb(),
+                reply_markup=markup,
             )
             return _EDIT_OK
         except TelegramForbiddenError:
@@ -519,7 +528,7 @@ async def _delete_message_with_retries(bot: Bot, chat_id: int, message_id: int) 
         return False
 
 
-async def _replace_profile(bot: Bot, user: dict, text: str) -> bool:
+async def _replace_profile(bot: Bot, user: dict, text: str, markup) -> bool:
     """
     Единственная точка, где отправляется НОВОЕ сообщение профиля. Вызывать
     только под _profile_lock(user_id). Порядок:
@@ -545,7 +554,7 @@ async def _replace_profile(bot: Bot, user: dict, text: str) -> bool:
 
     try:
         msg = await call_with_retries(
-            lambda: bot.send_message(chat_id, text, reply_markup=kb.profile_settings_kb(), disable_notification=True),
+            lambda: bot.send_message(chat_id, text, reply_markup=markup, disable_notification=True),
             attempts=attempts,
             delay=settings.profile_retry_delay_seconds,
             what=f"отправка профиля {user_id}",
@@ -576,7 +585,7 @@ async def _replace_profile(bot: Bot, user: dict, text: str) -> bool:
     return True
 
 
-async def sync_profile_message(bot: Bot, user_id: int):
+async def sync_profile_message(bot: Bot, user_id: int, notice: str | None = None):
     """
     Обновляет закреплённую сводку профиля лёгким edit'ом НА МЕСТЕ. Используется
     для всех автоматических обновлений (испытание завершено/просрочено/группа
@@ -594,19 +603,19 @@ async def sync_profile_message(bot: Bot, user_id: int):
         user = await db.get_user(user_id)
         if not user:
             return
-        text = await _build_profile_text(user)
+        text, markup = await _build_view(user, notice)
 
         if not user.get("profile_message_id"):
-            await _replace_profile(bot, user, text)
+            await _replace_profile(bot, user, text, markup)
             return
 
-        result = await _edit_in_place(bot, user, text)
+        result = await _edit_in_place(bot, user, text, markup)
         if result == _EDIT_GONE:
             logger.warning(
                 "Профиль %s: сообщения больше нет или оно не редактируется "
                 "(после всех попыток) - переотправляю.", user_id
             )
-            await _replace_profile(bot, user, text)
+            await _replace_profile(bot, user, text, markup)
         elif result == _EDIT_FAILED:
             logger.info("Профиль %s: не удалось обновить (НЕ пересоздаю, попробую в следующий раз)", user_id)
         elif result == _EDIT_FORBIDDEN:
@@ -626,14 +635,15 @@ async def ensure_fresh_profile_message(bot: Bot, user_id: int):
     через 48 ч сообщение уже не удалить.
     """
     async with _profile_lock(user_id):
+        await db.set_params_screen(user_id, None)
         user = await db.get_user(user_id)
         if not user:
             return
         if user.get("profile_message_id") and _is_profile_stale(
             user, lookahead_hours=settings.profile_dispatch_lookahead_hours
         ):
-            text = await _build_profile_text(user)
-            await _replace_profile(bot, user, text)
+            text, markup = await _build_view(user)
+            await _replace_profile(bot, user, text, markup)
             return
 
     await sync_profile_message(bot, user_id)
@@ -674,8 +684,24 @@ async def resend_profile_message(bot: Bot, user_id: int):
     переслать его заново.
     """
     async with _profile_lock(user_id):
+        await db.set_params_screen(user_id, None)
         user = await db.get_user(user_id)
         if not user:
             return
-        text = await _build_profile_text(user)
-        await _replace_profile(bot, user, text)
+        text, markup = await _build_view(user)
+        await _replace_profile(bot, user, text, markup)
+
+
+async def open_params(bot: Bot, user_id: int, screen: str, notice: str | None = None):
+    """Показывает экран параметров в сообщении профиля (и продлевает его срок жизни)."""
+    await db.set_params_screen(user_id, screen, params.expires_at())
+    await sync_profile_message(bot, user_id, notice)
+
+
+async def close_params(bot: Bot, user_id: int):
+    """Возвращает сводку профиля, если был открыт экран параметров."""
+    user = await db.get_user(user_id)
+    if not user or not user.get("params_screen"):
+        return
+    await db.set_params_screen(user_id, None)
+    await sync_profile_message(bot, user_id)

@@ -6,6 +6,8 @@ from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import Message
 
+from bot import profile
+
 
 class DeleteCommandsMiddleware(BaseMiddleware):
     """
@@ -32,3 +34,20 @@ class DeleteCommandsMiddleware(BaseMiddleware):
                 pass
 
         return result
+
+
+class CloseParamsOnCommandMiddleware(BaseMiddleware):
+    """
+    Любая команда в личке закрывает открытое меню параметров: игрок занялся другим, и
+    следующее число не должно приняться за рост или вес.
+    """
+
+    async def __call__(
+        self,
+        handler: Callable[[Message, Dict[str, Any]], Awaitable[Any]],
+        event: Message,
+        data: Dict[str, Any],
+    ) -> Any:
+        if event.chat.type == "private" and event.text and event.text.startswith("/"):
+            await profile.close_params(data["bot"], event.from_user.id)
+        return await handler(event, data)

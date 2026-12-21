@@ -195,6 +195,15 @@ async def refresh_penalty_profiles(bot: Bot):
             logger.exception("Сбой обновления профиля %s", user.get("user_id"))
 
 
+async def close_expired_params(bot: Bot):
+    """Возвращает сводку профиля тем, кто оставил меню параметров открытым (см. bot/params.py)."""
+    for user_id in await db.get_users_with_expired_params(datetime.utcnow().isoformat()):
+        try:
+            await profile.close_params(bot, user_id)
+        except Exception:
+            logger.exception("Сбой закрытия меню параметров %s", user_id)
+
+
 def setup_scheduler(bot: Bot) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=settings.tz)
 
@@ -251,6 +260,17 @@ def setup_scheduler(bot: Bot) -> AsyncIOScheduler:
     # profile.ensure_fresh_profile_message) - так пересоздание происходит не
     # чаще раза в день и всегда в момент выдачи ежедневного квеста, в то время,
     # которое сам игрок задал, а не в случайный момент отдельного расписания.
+
+    scheduler.add_job(
+        close_expired_params,
+        "interval",
+        seconds=30,
+        args=[bot],
+        id="params_menu_cleanup",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
 
     # Удаление уведомлений о провале через settings.failure_message_ttl_minutes (5 минут)
     # после отправки. Джоба идёт каждые 30 секунд: при шаге в 5 минут сообщение жило бы
