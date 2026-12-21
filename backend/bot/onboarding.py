@@ -20,6 +20,18 @@ def previous_step(step: str) -> str | None:
     return STEPS[index - 1] if index else None
 
 
+def first_missing_step(user: dict, focuses: list[str]) -> str | None:
+    """Первый шаг, данные которого ещё не заполнены (None - всё обязательное собрано)."""
+    filled = {
+        "time_of_day": bool(user.get("time_of_day")),
+        "focus": bool(focuses),
+        "gender": bool(user.get("gender")),
+        "height": user.get("height_cm") is not None,
+        "weight": user.get("weight_kg") is not None,
+    }
+    return next((step for step, done in filled.items() if not done), None)
+
+
 def render(user: dict, step: str, focuses: list[str], notice: str | None = None,
            instructions: bool = False, intro: str | None = None):
     header = f"『Регистрация · Шаг {STEPS.index(step) + 1} из {len(STEPS)}』"

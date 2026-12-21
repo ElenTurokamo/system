@@ -98,3 +98,43 @@ def test_profile_menu_navigation_sync_and_timeout():
         assert list(bot.alive) == [key]
 
     S.run(scenario)
+
+
+def test_early_group_bind_does_not_finish_registration():
+    async def scenario(sim):
+        from bot.handlers import group, start
+        db, bot = sim.db, sim.bot
+        bot.get_chat = AsyncMock(return_value=MagicMock(username="squad"))
+        await db.create_user_if_missing(UID, "u", "U")
+        await db.set_reg_state(UID, "time_of_day")
+        await start.on_time_chosen(_call(bot, "time:day"), bot)
+
+        assert await group._bind(bot, UID, -100500) == "pending"
+        assert (await db.get_user(UID))["reg_state"] == "focus"
+        assert not bot.profiles_alive(UID)
+
+        await db.toggle_focus(UID, "pushups")
+        await start.on_focus_done(_call(bot, "focus_done"), bot)
+        await start.on_gender_chosen(_call(bot, "gender:female"), bot)
+        await start.on_physical_input(_message("165"), bot)
+        await start.on_physical_input(_message("60"), bot)
+
+        # группа уже есть - шаг группы не нужен, регистрация завершена с полными данными
+        assert (await db.get_user(UID))["reg_state"] == "done"
+        assert list(bot.alive) == bot.profiles_alive(UID)
+
+    S.run(scenario)
+
+
+def test_incomplete_group_step_returns_to_missing_data():
+    async def scenario(sim):
+        from bot.handlers import start
+        db, bot = sim.db, sim.bot
+        await db.create_user_if_missing(UID, "u", "U")
+        await db.set_time_of_day(UID, "day")
+        await db.toggle_focus(UID, "pushups")
+        await db.set_reg_state(UID, "group")
+        await start.group_skip(_call(bot, "group_skip"), bot)
+        assert (await db.get_user(UID))["reg_state"] == "gender"
+
+    S.run(scenario)

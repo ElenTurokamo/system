@@ -399,7 +399,7 @@ class Database:
         """Игроки с привязанной группой, но без сохранённой ссылки (разовое дозаполнение при старте)."""
         cur = await self._conn.execute(
             "SELECT user_id, group_id FROM users "
-            "WHERE group_id IS NOT NULL AND (group_link IS NULL OR group_link = '')"
+            "WHERE group_id IS NOT NULL AND (group_link IS NULL OR group_link = '') AND reg_state = 'done'"
         )
         return [dict(r) for r in await cur.fetchall()]
 

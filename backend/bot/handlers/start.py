@@ -15,6 +15,8 @@ from bot import profile
 from bot.config import settings, time_of_day_label
 from bot.database import db
 from bot.registration import finish_registration
+from bot.registration import advance_step as _advance_step
+from bot.registration import show_step as _show_step
 from bot.utils import cancel_scheduled_delete, send_command_message
 
 logger = logging.getLogger(__name__)
@@ -40,19 +42,6 @@ class PhysicalInputFilter(BaseFilter):
         return _input_field(await db.get_user(message.from_user.id)) is not None
 
 
-async def _advance_step(bot: Bot, user_id: int, text: str, reply_markup=None) -> None:
-    """Удаляет предыдущее служебное сообщение (шаг регистрации/настроек) и отправляет следующее."""
-    user = await db.get_user(user_id)
-    if user and user.get("last_reg_message_id"):
-        try:
-            await bot.delete_message(user_id, user["last_reg_message_id"])
-        except Exception:
-            pass
-
-    msg = await bot.send_message(user_id, text, reply_markup=reply_markup)
-    await db.set_last_reg_message(user_id, msg.message_id)
-
-
 async def _close_step(bot: Bot, user_id: int) -> None:
     """Закрывает текущее служебное сообщение без открытия следующего шага."""
     user = await db.get_user(user_id)
@@ -62,23 +51,6 @@ async def _close_step(bot: Bot, user_id: int) -> None:
         except Exception:
             pass
         await db.set_last_reg_message(user_id, None)
-
-
-async def _show_step(bot: Bot, user_id: int, step: str, notice: str | None = None,
-                     instructions: bool = False) -> None:
-    """Переходит на шаг регистрации, редактируя то же сообщение (без мигания чата)."""
-    await db.set_reg_state(user_id, step)
-    user = await db.get_user(user_id)
-    text, markup = onboarding.render(user, step, await db.get_focuses(user_id), notice, instructions)
-    message_id = user.get("last_reg_message_id")
-    if message_id:
-        try:
-            await bot.edit_message_text(text, chat_id=user_id, message_id=message_id, reply_markup=markup)
-            return
-        except Exception as e:  # noqa: BLE001
-            if "message is not modified" in str(e).lower():
-                return
-    await _advance_step(bot, user_id, text, markup)
 
 
 @router.message(CommandStart())
@@ -247,8 +219,13 @@ async def group_instructions(call: CallbackQuery, bot: Bot):
 @router.callback_query(F.data == "group_skip")
 async def group_skip(call: CallbackQuery, bot: Bot):
     user = await db.get_user(call.from_user.id)
-    if not user or not all((user.get("gender"), user.get("height_cm"), user.get("weight_kg") is not None)):
-        await call.answer("Сначала заполни пол, рост и вес.", show_alert=True)
+    if not user or user.get("reg_state") == "done":
+        await call.answer()
+        return
+    missing = onboarding.first_missing_step(user, await db.get_focuses(call.from_user.id))
+    if missing:
+        await call.answer("Сначала заполни все данные.", show_alert=True)
+        await _show_step(bot, call.from_user.id, missing)
         return
     await finish_registration(bot, call.from_user.id)
     await call.answer()
