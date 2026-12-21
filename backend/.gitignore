@@ -60,3 +60,4 @@ htmlcov/
 
 # --- Docker ---
 docker-compose.override.yml
+data_ollama/

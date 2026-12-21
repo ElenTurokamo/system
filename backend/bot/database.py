@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS challenge_progress (
     amount          INTEGER DEFAULT 0,
     completed       INTEGER DEFAULT 0,   -- цель достигнута (amount >= target)
     bonus_claimed   INTEGER DEFAULT 0,   -- личный x2 по этой дисциплине достигнут - только метка для 🔥, наград не даёт
+    assigned_target INTEGER,  -- назначенная цель (target может уменьшить «Снизить сложность»)
+    target_meta     TEXT,     -- JSON: на каких данных и кем рассчитана цель
     FOREIGN KEY(challenge_id) REFERENCES challenges(id)
 );
 
@@ -252,6 +254,10 @@ class Database:
                 "ALTER TABLE challenge_progress ADD COLUMN bonus_claimed INTEGER DEFAULT 0"
             )
             changed = True
+        for name, col_type in (("assigned_target", "INTEGER"), ("target_meta", "TEXT")):
+            if name not in existing_progress:
+                await self._conn.execute(f"ALTER TABLE challenge_progress ADD COLUMN {name} {col_type}")
+                changed = True
 
         cur = await self._conn.execute("PRAGMA table_info(daily_stats)")
         existing_daily_stats = {row[1] for row in await cur.fetchall()}
@@ -780,15 +786,11 @@ class Database:
     async def create_challenge(self, user_id: int, quest_text: str, focuses: list[str]) -> int:
         """Создаёт испытание дня и по одной строке прогресса на каждый выбранный фокус.
 
-        Цель по каждому фокусу зависит от текущего уровня игрока - чем выше уровень,
-        тем ближе цель к потолку сложности (см. target_for_level в config.py)."""
-        from bot.config import level_from_total_xp, target_for_level
+        Цели считает bot/training.py. Расчёт (возможен запрос к модели) идёт ДО вставки:
+        соединение общее, и полусозданное испытание не должно быть видно другим задачам."""
+        from bot.training import plan_targets
 
-        user = await self.get_user(user_id)
-        # Уровень пересчитывается из XP напрямую (а не берётся из закэшированного
-        # поля level), чтобы сложность сразу была верной даже для игроков, у которых
-        # level в БД ещё не пересчитан по новой формуле (обновится при первом add_xp).
-        level, _, _ = level_from_total_xp(user["xp"]) if user else (1, 0, 0)
+        targets = await plan_targets(self, user_id, focuses)
 
         now = datetime.utcnow().isoformat()
         cur = await self._conn.execute(
@@ -798,29 +800,38 @@ class Database:
         )
         challenge_id = cur.lastrowid
 
-        for focus_key in focuses:
-            target = target_for_level(focus_key, level)
-            if FOCUS_OPTIONS[focus_key]["kind"] == "physical":
-                history = await self.get_recent_focus_performance(user_id, focus_key, limit=5)
-                if history:
-                    from bot.adaptive import adjusted_target
-                    target = adjusted_target(target, history)
+        for focus_key, target, meta in targets:
             await self._conn.execute(
-                "INSERT INTO challenge_progress (challenge_id, focus, target) VALUES (?, ?, ?)",
-                (challenge_id, focus_key, target),
+                "INSERT INTO challenge_progress (challenge_id, focus, target, assigned_target, target_meta) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (challenge_id, focus_key, target, target, json.dumps(meta, ensure_ascii=False)),
             )
 
         await self._conn.commit()
         return challenge_id
 
-    async def get_recent_focus_performance(self, user_id: int, focus_key: str, limit: int = 5) -> list[dict]:
+    async def get_finished_challenges(self, user_id: int) -> list[dict]:
+        """Закрытые испытания игрока (без остановленных /stop), от новых к старым."""
         cur = await self._conn.execute(
-            """SELECT cp.target, cp.amount, c.status FROM challenge_progress cp
+            """SELECT id, status, started_at FROM challenges WHERE user_id = ? AND status IN
+               ('completed', 'completed_with_photo', 'expired', 'gave_up') ORDER BY id DESC""",
+            (user_id,),
+        )
+        return [dict(row) for row in await cur.fetchall()]
+
+    async def get_recent_focus_performance(self, user_id: int, focus_key: str, limit: int = 5) -> list[dict]:
+        # У старых строк assigned_target пуст; цель «лёгкого» дня там уже поделена пополам.
+        cur = await self._conn.execute(
+            """SELECT c.id, c.status, c.started_at, cp.amount,
+                      COALESCE(cp.assigned_target,
+                               CASE WHEN c.eased = 1 THEN cp.target * ? ELSE cp.target END) AS target,
+                      (SELECT SUM(x.amount) FROM challenge_progress x WHERE x.challenge_id = c.id) AS total
+               FROM challenge_progress cp
                JOIN challenges c ON c.id = cp.challenge_id
                WHERE c.user_id = ? AND cp.focus = ? AND c.status IN
                ('completed', 'completed_with_photo', 'expired', 'gave_up')
                ORDER BY c.id DESC LIMIT ?""",
-            (user_id, focus_key, limit),
+            (EASE_TARGET_DIVISOR, user_id, focus_key, limit),
         )
         return [dict(row) for row in await cur.fetchall()]
 

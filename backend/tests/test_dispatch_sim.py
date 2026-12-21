@@ -523,7 +523,7 @@ def test_stop_during_send_race_removes_fresh_card():
 
         async def racing(chat_id, text, **kw):
             msg = await orig(chat_id, text, **kw)
-            if kw.get("reply_markup") is not None:
+            if kw.get("reply_markup") is not None and not text.startswith("『Профиль"):
                 await s.db.set_stopped(chat_id, True)       # /stop нажат ровно во время отправки
                 active = await s.db.get_active_challenge(chat_id)
                 await s.db.stop_challenge(active["id"])

@@ -318,3 +318,23 @@ MIT — do whatever you want with it.
 Регистрация запрашивает пол, рост (100–250 см) и вес (25–350 кг). Эти поля добавляются миграцией SQLite без сброса существующих данных. В профиле доступна кнопка «Параметры» для изменения значений.
 
 Нормативы по физическим дисциплинам адаптируются по последним пяти попыткам пользователя. Коррекция ограничена диапазоном ±15% от базовой цели, а для новой учётной записи используется существующая стартовая прогрессия по XP. Рост, вес, пол и фотографии не используются для автоматического вывода о силе или выносливости: фотография не позволяет достоверно измерить эти способности.
+
+## Adaptive targets and the local AI model
+
+- Training days 1-3 use the fixed values from `config.py`. A training day is a delivered and closed quest.
+- From day 4 the target no longer grows with level. Python builds a safe range per discipline from
+  real results (`bot/adaptive.py`), and the local model picks a number inside it. Level, sex, height
+  and weight are context for the model only.
+- Without the model (`AI_ENABLED=false`, errors, timeouts, low memory) Python's own value is used.
+- Each row of `challenge_progress` keeps `assigned_target` and `target_meta` (source, range, history used).
+
+Enabling the model:
+
+```bash
+free -h && df -h .                       # check memory and disk first
+docker compose --profile ai up -d --build
+docker compose exec ollama ollama pull qwen3:0.6b
+docker compose exec bot python -m bot.ai_check
+# set AI_ENABLED=true in .env only if the check says OK
+docker compose --profile ai up -d
+```

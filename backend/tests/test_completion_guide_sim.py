@@ -741,6 +741,7 @@ def test_full_registration_flow_keeps_working_with_guide():
         await h.on_time_chosen(_call(9, s.bot, "time:evening"), s.bot)
         await h.on_focus_toggle(_call(9, s.bot, "focus_toggle:pushups"))
         await h.on_focus_done(_call(9, s.bot, "focus_done"), s.bot)
+        await s.db.set_physical_profile(9, gender="male", height_cm=180, weight_kg=75)
         await h.group_skip(_call(9, s.bot, "group_skip"), s.bot)
         u = await s.db.get_user(9)
         assert u["reg_state"] == "done" and u["profile_message_id"]

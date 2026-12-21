@@ -13,6 +13,17 @@ def _env(name: str, default: str) -> str:
 @dataclass
 class Settings:
     bot_token: str = field(default_factory=lambda: os.environ["BOT_TOKEN"])
+    # ---------- Локальная ИИ-модель (см. bot/ai_client.py) ----------
+    # Выключена по умолчанию: включать после проверки `python -m bot.ai_check`.
+    ai_enabled: bool = field(default_factory=lambda: _env("AI_ENABLED", "false").lower() == "true")
+    ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://127.0.0.1:11434"))
+    ai_model: str = field(default_factory=lambda: _env("AI_MODEL", "qwen3:0.6b"))
+    ai_request_timeout: float = field(default_factory=lambda: float(_env("AI_REQUEST_TIMEOUT", "40")))
+    # Сколько всего ждать модель на одного игрока (все дисциплины), секунды.
+    ai_user_budget: float = field(default_factory=lambda: float(_env("AI_USER_BUDGET", "60")))
+    # 0 - порог выбирается по размеру модели.
+    ai_min_available_mb: int = field(default_factory=lambda: int(_env("AI_MIN_AVAILABLE_MB", "0")))
+
     tz: str = field(default_factory=lambda: _env("TZ", "Asia/Almaty"))
     db_path: str = field(default_factory=lambda: _env("DB_PATH", "./data/db.sql"))
     # Дополнительная локальная БД (см. bot/state_store.py): ключи важных сообщений бота

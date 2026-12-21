@@ -90,9 +90,10 @@ class FakeBot:
             hook(method, chat_id, kw)
 
     async def send_message(self, chat_id, text, **kw):
-        is_card = kw.get("reply_markup") is not None
+        # У профиля тоже есть клавиатура («Параметры»), но это не карточка квеста.
+        is_card = kw.get("reply_markup") is not None and not text.startswith("『Профиль Игрока』")
         try:
-            self._check("send_message", chat_id, kw)
+            self._check("send_message", chat_id, {**kw, "is_card": is_card})
         except Exception:
             if is_card:
                 self.card_attempts.append((chat_id, False))
@@ -205,7 +206,7 @@ def fail_cards(bot, chat_id, exc_factory, times=None):
     state = {"left": times}
 
     def hook(method, cid, kw):
-        if method != "send_message" or cid != chat_id or kw.get("reply_markup") is None:
+        if method != "send_message" or cid != chat_id or not kw.get("is_card"):
             return
         if state["left"] is None:
             raise exc_factory()
@@ -280,7 +281,7 @@ _PROJECT_MODULES = (
     "bot.dispatch", "bot.profile", "bot.challenge_render", "bot.scheduler", "bot.completion",
     "bot.guide", "bot.utils", "bot.friends", "bot.failure_policy", "bot.registration",
     "bot.handlers.start", "bot.handlers.challenge", "bot.handlers.misc", "bot.handlers.group",
-    "bot.handlers.friends", "bot.handlers.stats", "bot.params",
+    "bot.handlers.friends", "bot.handlers.stats", "bot.params", "bot.training", "bot.ai_client",
 )
 
 
@@ -316,6 +317,8 @@ def fresh_modules():
     cr._ease_confirm_until.clear()
     cr._giveup_confirm_until.clear()
     cr._flood_until.clear()
+    import bot.ai_client as ai
+    ai.reset()
 
 
 async def run_scenario(fn, **setting_overrides):

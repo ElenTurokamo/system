@@ -14,3 +14,20 @@ services:
     environment:
       - DB_PATH=/app/storage/db.sql
       - STATE_DB_PATH=/app/state/bot_state.db
+      - OLLAMA_URL=http://ollama:11434
+
+  # Запускается только с профилем: docker compose --profile ai up -d
+  # Портов наружу нет - Ollama виден только боту во внутренней сети compose.
+  ollama:
+    image: ollama/ollama:0.40.21
+    profiles: ["ai"]
+    restart: unless-stopped
+    environment:
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_CONTEXT_LENGTH=1024
+      - OLLAMA_NO_CLOUD=1
+    volumes:
+      - ./data_ollama:/root/.ollama
+    cpus: 3
+    mem_limit: 2500m
