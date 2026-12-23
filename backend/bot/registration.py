@@ -6,6 +6,7 @@
 """
 from aiogram import Bot
 
+from bot import guide
 from bot import onboarding
 from bot import profile
 from bot.database import db
@@ -63,6 +64,7 @@ async def finish_registration(bot: Bot, user_id: int):
     и создаёт закреплённую сводку профиля.
     """
     await db.finish_registration(user_id)
+    await guide.schedule_registration_guide_delete(bot, user_id)
 
     user = await db.get_user(user_id)
     if user and user.get("last_reg_message_id"):

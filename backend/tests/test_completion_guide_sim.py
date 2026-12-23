@@ -126,7 +126,7 @@ def test_all_goals_done_but_not_finished_is_completed_not_failed():
         assert failure_pushes(s, 1) == []
 
         # в группу ушёл ровно один текстовый отчёт, без фото
-        assert group_texts(s) == ["Отчёт дня 1. Игрок 1 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."]
         assert s.bot.sent("send_photo", GROUP) == [] and s.bot.sent("send_document", GROUP) == []
 
         # карточка убрана, статистика записана, профиль показывает выполненный квест
@@ -157,7 +157,7 @@ def test_secret_quest_is_shown_in_profile_and_group_report():
         assert "✅ Вы выполнили сегодняшний квест." in p
         assert "✅ Вы завершили секретное испытание." in p
         assert group_texts(s) == [
-            "Отчёт дня 1. Игрок 1 завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
+            "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
         ]
     sim.run(sc)
 
@@ -170,7 +170,7 @@ def test_streak_continues_and_report_day_counts_the_just_completed_day():
         await log(s, 1, ch["id"], "pushups", 10)
         await s.until(DEADLINE)
         assert (await s.db.get_user(1))["streak"] == 5
-        assert group_texts(s) == ["Отчёт дня 5. Игрок 1 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 5. <a href=\"tg://user?id=1\">U1</a> завершил испытание."]
         assert "🔥 Серия: 5 дней" in await profile_text(s, 1)
     sim.run(sc)
 
@@ -223,8 +223,8 @@ def test_unfinished_goals_still_fail_exactly_as_before():
         assert len(failure_pushes(s, 1)) == 1
         # В группу уходит ровно одно сообщение о поражении (серия 3 дня была сброшена).
         assert len(group_texts(s)) == 1
-        assert "Игрок 1 потерпел поражение." in group_texts(s)[0]
-        assert "Серия из 3 дней: сброшена" in group_texts(s)[0]
+        assert '<a href="tg://user?id=1">U1</a> потерпел поражение.' in group_texts(s)[0]
+        assert "Серия" not in group_texts(s)[0]
         assert "✅ Вы выполнили сегодняшний квест." not in await profile_text(s, 1)
     sim.run(sc)
 
@@ -298,7 +298,7 @@ def test_photo_is_kept_until_completion_and_then_sent_once_without_text_duplicat
         assert await status_of(s, ch["id"]) == "completed_with_photo"
         sent = s.bot.sent("send_photo", GROUP)
         assert len(sent) == 1 and sent[0]["photo"] == "PHOTO_ID"
-        assert sent[0]["caption"] == "Отчёт дня 1. Игрок 1 завершил испытание."
+        assert sent[0]["caption"] == "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."
         assert group_texts(s) == []                              # второго (текстового) отчёта нет
         assert (await s.db.get_challenge(ch["id"]))["physical_photo_posted"] == 1
         assert (await s.db.get_user(1))["xp"] == 100
@@ -316,8 +316,8 @@ def test_photo_skipped_or_not_sent_gets_text_report():
         await h.on_skip_physical_photo(_call(2, s.bot, f"skipphysicalphoto:{ch2['id']}"))
         await s.until(DEADLINE)
         assert sorted(group_texts(s)) == [
-            "Отчёт дня 1. Игрок 1 завершил испытание.",
-            "Отчёт дня 1. Игрок 2 завершил испытание.",
+            "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.",
+            "Отчёт дня 1. <a href=\"tg://user?id=2\">U2</a> завершил испытание.",
         ]
         assert await status_of(s, ch2["id"]) == "completed"
     sim.run(sc)
@@ -330,7 +330,7 @@ def test_mental_only_challenge_auto_completes_with_report_and_secret():
         await s.until(DEADLINE)
         assert await status_of(s, ch["id"]) == "completed"
         assert group_texts(s) == [
-            "Отчёт дня 1. Игрок 1 завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
+            "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
         ]
         assert "✅ Вы завершили секретное испытание." in await profile_text(s, 1)
     sim.run(sc)
@@ -378,7 +378,7 @@ def test_transient_group_error_is_retried_once_delivered():
         ch = await setup_quest(s)
         await log(s, 1, ch["id"], "pushups", 10)
         await s.until(DEADLINE)
-        assert group_texts(s) == ["Отчёт дня 1. Игрок 1 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."]
     sim.run(sc)
 
 
@@ -407,7 +407,7 @@ def test_player_blocked_the_bot_after_getting_the_card_still_gets_credit():
         assert await status_of(s, ch["id"]) == "completed"
         u = await s.db.get_user(1)
         assert (u["xp"], u["streak"]) == (100, 1)
-        assert group_texts(s) == ["Отчёт дня 1. Игрок 1 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."]
     sim.run(sc)
 
 
@@ -682,6 +682,27 @@ def test_registration_sends_guide_once_above_the_first_step():
     sim.run(sc)
 
 
+def test_registration_guide_deleted_10_minutes_after_finish():
+    async def sc(s):
+        from bot import guide, registration
+        from bot.handlers import start as h
+        planned = []
+        real = guide.schedule_delete
+        guide.schedule_delete = lambda bot, chat, mid, delay: planned.append((chat, mid, delay))
+        try:
+            await h.cmd_start(_message(7), s.bot)
+            mid = (await s.db.get_user(7))["guide_message_id"]
+            assert mid and planned == []  # пока регистрация идёт, гайд на месте
+            await registration.finish_registration(s.bot, 7)
+            assert planned == [(7, mid, 600)]
+            await registration.finish_registration(s.bot, 7)  # повторно не планируется
+            assert len(planned) == 1
+        finally:
+            guide.schedule_delete = real
+
+    sim.run(sc)
+
+
 def test_registration_survives_guide_failure_and_retries_on_next_start():
     async def sc(s):
         from bot.handlers import start as h
@@ -746,8 +767,10 @@ def test_full_registration_flow_keeps_working_with_guide():
         u = await s.db.get_user(9)
         assert u["reg_state"] == "done" and u["profile_message_id"]
         assert len(s.bot.sent("send_document", 9)) == 1
-        # гайд остался в чате (его не удаляют шаги регистрации), служебные шаги убраны
-        assert any(cid == 9 and "Гайд по Системе" in txt for (cid, _), txt in s.bot.alive.items())
+        # после регистрации гайд удаляется по таймеру (в симуляторе задержки мгновенны)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not any(cid == 9 and "Гайд по Системе" in txt for (cid, _), txt in s.bot.alive.items())
     sim.run(sc)
 
 
@@ -1025,9 +1048,9 @@ def test_photo_report_and_auto_report_number_days_the_same_way_from_one():
         assert s.bot.sent("send_photo", GROUP) == [] and group_texts(s) == []   # до завершения - тишина
         await s.until(DEADLINE)
         cap = s.bot.sent("send_photo", GROUP)[0]["caption"]
-        assert cap == "Отчёт дня 3. Игрок 1 завершил испытание.\n\n🌟 В день 3 также пройдено секретное испытание."
+        assert cap == "Отчёт дня 3. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n🌟 В день 3 также пройдено секретное испытание."
         assert group_texts(s) == [
-            "Отчёт дня 3. Игрок 2 завершил испытание.\n\n🌟 В день 3 также пройдено секретное испытание."
+            "Отчёт дня 3. <a href=\"tg://user?id=2\">U2</a> завершил испытание.\n\n🌟 В день 3 также пройдено секретное испытание."
         ]
     sim.run(sc)
 
@@ -1042,5 +1065,5 @@ def test_first_ever_report_is_day_one():
         await h.on_photo_received(photo, s.bot)
         assert s.bot.sent("send_photo", GROUP) == []             # фото ждёт завершения
         await h.on_finish_challenge(_call(1, s.bot, f"finish:{ch['id']}"))
-        assert s.bot.sent("send_photo", GROUP)[0]["caption"] == "Отчёт дня 1. Игрок 1 завершил испытание."
+        assert s.bot.sent("send_photo", GROUP)[0]["caption"] == "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."
     sim.run(sc)

@@ -49,7 +49,7 @@ def test_three_failures_in_a_row_ladder_give_up():
         assert (u["xp"], u["streak"], u["penalty_until"]) == (4700, 0, after2["penalty_until"])
         assert personal_failure_cards(s) == [FROZEN, PENALTY, SYSTEM]
         reports = failure_reports(s)
-        assert len(reports) == 3 and "Система заморожена" in reports[2] and "Опыт" not in reports[2]
+        assert len(reports) == 3 and len(set(reports)) == 1
         text = await profile_text(s, 1)
         assert text.endswith("❄️ Система заморожена. Для активации отправьте /start.")
         assert "🚫 Штраф" not in text
@@ -64,7 +64,7 @@ def test_three_failures_in_a_row_ladder_timeout():
         u = await user(s)
         assert u["is_stopped"] == 1 and u["consecutive_failures"] == 3 and u["xp"] == 4700
         assert personal_failure_cards(s)[-1] == SYSTEM
-        assert "Система заморожена" in failure_reports(s)[-1]
+        assert len(set(failure_reports(s))) == 1
     sim.run(sc)
 
 

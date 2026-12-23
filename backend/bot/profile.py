@@ -47,7 +47,7 @@ from aiogram.exceptions import (
 from bot import messages as tx
 from bot import keyboards as kb
 from bot import params
-from bot.config import FOCUS_OPTIONS, level_from_total_xp, settings, time_of_day_short
+from bot.config import FOCUS_OPTIONS, level_from_total_xp, settings
 from bot.database import db
 from bot.utils import RETRY_AFTER_CAP_SECONDS, call_with_retries
 
@@ -76,7 +76,7 @@ def _ru_plural(n: int, one: str, few: str, many: str) -> str:
 def penalty_block(user: dict) -> str:
     """
     Подпись о штрафе: показывается, пока у игрока активно ограничение (penalty_until в
-    будущем). Встаёт в «хвост» профиля (под блоком времени испытаний и группы - см.
+    будущем). Встаёт в «хвост» профиля, под статистикой (см.
     render_profile_text). Две короткие строки: что происходит и сколько осталось.
     Обратный отсчёт пересчитывается при каждом вызове, а сам профиль перерисовывается раз в
     минуту планировщиком (см. scheduler.refresh_penalty_profiles).
@@ -168,29 +168,6 @@ def focus_stat_line(focus_key: str, user: dict, bold: bool = False) -> str:
     return f"<b>{line}</b>" if bold else line
 
 
-def group_line(user: dict) -> str:
-    """
-    Строка «Группа» профиля:
-      * ссылка сохранена  -> «👥 Группа: <ссылка>» (кликабельное слово «ссылка»);
-      * группа привязана, а ссылки нет (Telegram её не отдал) -> «👥 Группа: привязана»;
-      * группы нет -> подсказка, как её привязать.
-    Ссылка берётся из users.group_link (заполняется при привязке - см. resolve_group_link),
-    поэтому отрисовка остаётся чистой функцией без обращений к Telegram.
-    """
-    if not user.get("group_id"):
-        return "👥 Группа: нет (напиши /bind_group в группе)"
-    link = (user.get("group_link") or "").strip()
-    if link.startswith(("https://", "http://")):
-        return f'👥 Группа: <a href="{html.escape(link, quote=True)}">ссылка</a>'
-    return "👥 Группа: привязана"
-
-
-def settings_block(user: dict) -> str:
-    """Нижний блок профиля: время испытаний (эмодзи + время) и группа."""
-    time_label = time_of_day_short(user["time_of_day"]) if user.get("time_of_day") else "—"
-    return f"⏰ Время испытаний: {time_label}\n{group_line(user)}"
-
-
 async def resolve_group_link(bot: Bot, chat_id: int) -> str | None:
     """
     Ссылка на группу для профиля (None - получить не удалось). По убыванию надёжности:
@@ -255,10 +232,6 @@ def render_profile_text(
         f"{streak_emoji(user)} Серия: {streak} {ru_days(streak)}"
     )
 
-    # Блок настроек (время испытаний + группа) - сразу под статистикой; ниже него остановка
-    # Системы и штраф, а самыми нижними идут отметки о выполненном квесте.
-    footer = settings_block(user)
-
     # Дисциплины в профиле показываются в два приоритета (см. описание задачи):
     # Показываем только "нужные" дисциплины: 1) отслеживаемые сейчас (всегда,
     # даже с 0) и 2) не отслеживаемые сейчас, но с историей прогресса (см.
@@ -284,9 +257,9 @@ def render_profile_text(
 
     text = f"{header}\n\n{stats}"
 
-    # Порядок блоков под статистикой: 1) блок настроек (время испытаний и группа),
-    # 2) подпись о штрафе, 3) отметки о выполнении сегодняшнего квеста (пропадают сами, как
-    # только диспетчер создаст новое испытание на следующий день), 4) САМЫЙ КОНЕЦ - строка о
+    # Время испытаний и группа показываются не здесь, а в меню «Параметры» (bot/params.py).
+    # Порядок блоков под статистикой: 1) подпись о штрафе, 2) отметки о выполнении сегодняшнего квеста (пропадают сами, как
+    # только диспетчер создаст новое испытание на следующий день), 3) САМЫЙ КОНЕЦ - строка о
     # заморозке Системы (/stop или автозаморозка): она держится, пока игрок не наберёт /start
     # (см. handlers/start.py::cmd_start, там же снимается is_stopped) - до этого момента
     # ежедневные испытания ему не создаются (см. Database.get_users_by_time).
@@ -304,7 +277,6 @@ def render_profile_text(
         if bonus_claimed_today:
             done.append("✅ Вы завершили секретное испытание.")
 
-    text += f"\n\n{footer}"
     if tail:
         text += "\n\n" + "\n".join(tail)
     if done:

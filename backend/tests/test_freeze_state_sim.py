@@ -92,9 +92,8 @@ def test_first_timeout_failure_freezes_streak_without_penalty():
         assert "XP" not in cards[0] and "штраф" not in cards[0] and "Система" not in cards[0].replace("Системы", "")
         # В группу - ровно одно сообщение о поражении, тоже без штрафа.
         reports = failure_reports(s)
-        assert len(reports) == 1 and FREEZE_MARK in reports[0]
-        assert "Серия из 6 дней: заморожена" in reports[0] and "Наложена кара" not in reports[0]
-        assert "Опыт: −" not in reports[0] and "Ограничение доступа" not in reports[0]
+        assert len(reports) == 1 and FREEZE_MARK not in reports[0]
+        assert "Серия" not in reports[0] and "Штраф" not in reports[0]
         # Профиль: кубик льда вместо огня, блока штрафа нет.
         text = await profile_text(s, 1)
         assert "🧊 Серия: 6 дней" in text and "🔥" not in text and "Штраф" not in text
@@ -110,7 +109,7 @@ def test_first_give_up_freezes_streak_without_penalty():
         u = await user(s)
         assert (u["xp"], u["streak"], u["streak_frozen"], u["consecutive_failures"]) == (500, 2, 1, 1)
         assert u["penalty_until"] is None and not u["is_stopped"]
-        assert len(failure_reports(s)) == 1 and FREEZE_MARK in failure_reports(s)[0]
+        assert len(failure_reports(s)) == 1
         assert "🧊 Серия: 2 дня" in await profile_text(s, 1)
     sim.run(sc)
 
@@ -122,7 +121,7 @@ def test_first_failure_with_zero_streak_is_forgiven_and_text_omits_streak_line()
         u = await user(s)
         assert (u["xp"], u["streak"], u["consecutive_failures"], u["penalty_until"]) == (0, 0, 1, None)
         report = failure_reports(s)[0]
-        assert FREEZE_MARK in report and "Серия из" not in report and "Штраф и ограничения: не наложены" in report
+        assert "Серия" not in report and "Штраф" not in report
         card = personal_failure_cards(s)[0]
         assert CARD_FREEZE_MARK in card
     sim.run(sc)
@@ -163,8 +162,7 @@ def test_second_failure_in_a_row_gets_the_full_penalty_and_clears_freeze():
         assert u["penalty_until"] and not u["is_stopped"]             # штраф есть, Система НЕ останавливается
         reports = failure_reports(s)
         assert len(reports) == 2
-        assert FREEZE_MARK in reports[0]
-        assert "Серия из 4 дней: сброшена" in reports[1] and "Опыт: −300 XP" in reports[1] and FREEZE_MARK not in reports[1]
+        assert reports[0] == reports[1]                              # в группе исходы неразличимы
         cards = personal_failure_cards(s)
         assert CARD_FREEZE_MARK in cards[0] and "🚫 На вас был наложен штраф." in cards[1]
         text = await profile_text(s, 1)
@@ -214,7 +212,7 @@ def test_no_grace_when_auto_stop_threshold_is_one():
         # Порог 1: первый же провал замораживает Систему, но штрафа на нём нет - XP и серия целы.
         assert (u["xp"], u["streak"], u["streak_frozen"], u["consecutive_failures"]) == (500, 3, 0, 1)
         assert u["penalty_until"] is None and u["is_stopped"]
-        assert FREEZE_MARK not in failure_reports(s)[0] and "Система заморожена" in failure_reports(s)[0]
+        assert "заморожена" not in failure_reports(s)[0]
     sim.run(sc, auto_stop_after_failures=1)
 
 
@@ -302,19 +300,9 @@ def test_friend_brief_shows_ice_too():
     sim.run(sc)
 
 
-def test_message_texts_fit_narrow_bubble_and_declension():
+def test_message_texts():
     from bot import messages as tx
-    for text in (
-        tx.group_failure_frozen_report(42, 21),
-        tx.group_failure_frozen_report(42, 0),
-        tx.challenge_warning(15, 300, 48, frozen=True),
-    ):
-        assert FREEZE_MARK in text or "заморожена 🧊" in text
-    assert "Серия из 21 дня: заморожена" in tx.group_failure_frozen_report(42, 21)
-    assert "Серия из 11 дней: заморожена" in tx.group_failure_frozen_report(42, 11)
-    assert "Серия из" not in tx.group_failure_frozen_report(42, 0)
-    divider_lines = [l for l in tx.group_failure_frozen_report(42, 5).splitlines() if set(l) == {"─"}]
-    assert len(divider_lines) == 3
+    assert "заморожена 🧊" in tx.challenge_warning(15, 300, 48, frozen=True)
     card = tx.challenge_failed_frozen("timeout", 1)
     assert "Ваша серия была заморожена" in card and "XP" not in card
     assert tx.challenge_warning(30, 300, 48) != tx.challenge_warning(30, 300, 48, frozen=True)

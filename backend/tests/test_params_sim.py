@@ -83,7 +83,7 @@ def test_profile_menu_navigation_sync_and_timeout():
         await start.on_physical_input(_message("999"), bot)
         assert "от 100 до 250" in bot.alive[key]
         await start.on_physical_input(_message("181"), bot)
-        assert "Физические параметры" in bot.alive[key] and "181 см" in bot.alive[key]
+        assert "『Параметры』" in bot.alive[key] and "181 см" in bot.alive[key]
 
         await start.on_params_navigation(_call(bot, "params:close"), bot)
         assert bot.alive[key].startswith("『Профиль Игрока』")
@@ -96,6 +96,55 @@ def test_profile_menu_navigation_sync_and_timeout():
         await scheduler.close_expired_params(bot)
         assert bot.alive[key].startswith("『Профиль Игрока』")
         assert list(bot.alive) == [key]
+
+    S.run(scenario)
+
+
+def test_params_menu_scroll_and_quick_time_change():
+    async def scenario(sim):
+        from bot import profile
+        from bot.handlers import start
+        bot, db = sim.bot, sim.db
+        await sim.make_user(UID)
+        await profile.sync_profile_message(bot, UID)
+        key = bot.profiles_alive(UID)[0]
+        arrows = ["params:prev", "params:next", "params:close"]
+
+        await start.profile_params(_call(bot, "profile_params"), bot)
+        assert _data(bot, key[1]) == ["params:time", "params:gender"] + arrows
+        await start.on_params_navigation(_call(bot, "params:next"), bot)
+        assert _data(bot, key[1]) == ["params:gender", "params:height"] + arrows
+        await profile.sync_profile_message(bot, UID)  # фоновое обновление не сбивает прокрутку
+        assert _data(bot, key[1]) == ["params:gender", "params:height"] + arrows
+        await start.on_params_navigation(_call(bot, "params:prev"), bot)
+        await start.on_params_navigation(_call(bot, "params:prev"), bot)  # по кругу
+        assert _data(bot, key[1]) == ["params:weight", "params:time"] + arrows
+
+        await start.on_params_navigation(_call(bot, "params:time"), bot)
+        assert "Время испытаний" in bot.alive[key]
+        assert _data(bot, key[1]) == [f"params_time:{k}" for k in ("morning", "day", "evening", "night")] + ["params:menu"]
+        await start.on_params_time_chosen(_call(bot, "params_time:night"), bot)
+        assert (await db.get_user(UID))["time_of_day"] == "night"
+        assert "『Параметры』" in bot.alive[key] and "23:00" in bot.alive[key]
+        await start.on_params_time_chosen(_call(bot, "params_time:bogus"), bot)
+        assert (await db.get_user(UID))["time_of_day"] == "night"
+
+        await start.profile_params(_call(bot, "profile_params"), bot)  # из профиля - с начала
+        assert _data(bot, key[1])[0] == "params:time"
+
+    S.run(scenario)
+
+
+def test_name_is_refreshed():
+    async def scenario(sim):
+        from bot.middlewares import RefreshNameMiddleware
+        await sim.make_user(UID)
+        event = MagicMock()
+        event.from_user.id, event.from_user.is_bot = UID, False
+        event.from_user.username, event.from_user.first_name = "new", "Новый"
+        await RefreshNameMiddleware()(AsyncMock(), event, {})
+        user = await sim.db.get_user(UID)
+        assert (user["username"], user["first_name"]) == ("new", "Новый")
 
     S.run(scenario)
 

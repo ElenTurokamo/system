@@ -1,6 +1,20 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot.config import FOCUS_OPTIONS, TIME_OF_DAY_LABELS, time_of_day_label
+from bot.config import FOCUS_OPTIONS, TIME_OF_DAY_LABELS, time_of_day_label, time_of_day_short
+
+# Иконки параметров: одно место для меню и регистрации.
+GENDER_ICON = "👤"
+HEIGHT_ICON = "🧍"
+WEIGHT_ICON = "🏋️"
+
+# Кнопки меню «Параметры» в порядке прокрутки: (подпись, callback_data).
+PARAMS_ITEMS = (
+    ("⏰ Время испытаний", "params:time"),
+    (f"{GENDER_ICON} Пол", "params:gender"),
+    (f"{HEIGHT_ICON} Рост", "params:height"),
+    (f"{WEIGHT_ICON} Вес", "params:weight"),
+)
+PARAMS_VISIBLE = 2  # сколько кнопок параметров видно одновременно
 
 
 def time_of_day_kb() -> InlineKeyboardMarkup:
@@ -200,15 +214,35 @@ def profile_settings_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚙️ Параметры", callback_data="profile_params")]])
 
 
-def physical_params_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧬 Пол", callback_data="params:gender")],
-        [
-            InlineKeyboardButton(text="📏 Рост", callback_data="params:height"),
-            InlineKeyboardButton(text="⚖️ Вес", callback_data="params:weight"),
-        ],
-        [back_button("params:close")],
+def params_menu_kb(offset: int) -> InlineKeyboardMarkup:
+    """
+    Листаемое меню: две кнопки параметров (по одной в ряду), стрелки и «Назад» - всегда 4 ряда.
+    Стрелки сдвигают список на одну кнопку по кругу.
+    """
+    rows = []
+    for i in range(PARAMS_VISIBLE):
+        label, data = PARAMS_ITEMS[(offset + i) % len(PARAMS_ITEMS)]
+        rows.append([InlineKeyboardButton(text=label, callback_data=data)])
+    rows.append([
+        InlineKeyboardButton(text="<", callback_data="params:prev"),
+        InlineKeyboardButton(text=">", callback_data="params:next"),
     ])
+    rows.append([back_button("params:close")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def params_time_kb(selected: str | None, back: str) -> InlineKeyboardMarkup:
+    """Выбор времени из меню параметров: сетка 2x2 и «Назад»."""
+    buttons = [
+        InlineKeyboardButton(
+            text=f"{'✅ ' if selected == key else ''}{time_of_day_short(key)}",
+            callback_data=f"params_time:{key}",
+        )
+        for key in TIME_OF_DAY_LABELS
+    ]
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    rows.append([back_button(back)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def gender_select_kb(selected: str | None, back: str) -> InlineKeyboardMarkup:

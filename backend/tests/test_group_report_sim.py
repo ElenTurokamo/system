@@ -252,7 +252,7 @@ def test_manual_finish_sends_photo_with_caption_exactly_once():
         await finish(s, ch)
         sent = s.bot.sent("send_photo", GROUP)
         assert len(sent) == 1 and sent[0]["photo"] == "F1"
-        assert sent[0]["caption"] == "Отчёт дня 1. Игрок 1 завершил испытание."
+        assert sent[0]["caption"] == "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."
         assert group_texts(s) == []
         assert await status_of(s, ch["id"]) == "completed_with_photo"
         assert (await s.db.get_challenge(ch["id"]))["physical_photo_posted"] == 1
@@ -295,7 +295,7 @@ def test_manual_finish_without_photo_stays_silent_as_before_but_auto_finish_send
         assert group_texts(s) == [] and s.bot.sent("send_photo", GROUP) == []
         assert await status_of(s, chs[1]["id"]) == "completed"
         await s.until(DEADLINE)                                      # игрок 2 забыл завершить -> авто, текст
-        assert group_texts(s) == ["Отчёт дня 1. Игрок 2 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 1. <a href=\"tg://user?id=2\">U2</a> завершил испытание."]
     sim.run(sc)
 
 
@@ -461,7 +461,7 @@ def test_secret_line_is_evaluated_at_completion_not_at_photo_time():
         await log(s, 1, ch["id"], "pushups", PUSHUPS_TARGET)         # дожал до x2 уже после фото
         await finish(s, ch)
         assert s.bot.sent("send_photo", GROUP)[0]["caption"] == (
-            "Отчёт дня 1. Игрок 1 завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
+            "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n🌟 В день 1 также пройдено секретное испытание."
         )
     sim.run(sc2)
 
@@ -512,7 +512,7 @@ def test_photo_send_failure_falls_back_to_text_report_and_completion_is_intact()
         await send_photo(s)
         fail_method(s.bot, "send_photo", GROUP, net_error)
         await finish(s, ch)
-        assert group_texts(s) == ["Отчёт дня 1. Игрок 1 завершил испытание."]
+        assert group_texts(s) == ["Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание."]
         assert (await s.db.get_challenge(ch["id"]))["physical_photo_posted"] == 0
         assert await status_of(s, ch["id"]) == "completed_with_photo"
         u = await user(s)
@@ -588,37 +588,33 @@ def test_next_day_gets_its_own_photo_and_report_day_numbers_continue():
         await send_photo(s, file_id="D2")
         await finish(s, ch2)
         caps = [(x["photo"], x["caption"]) for x in s.bot.sent("send_photo", GROUP)]
-        assert caps[0] == ("D1", "Отчёт дня 1. Игрок 1 завершил испытание.")
-        assert caps[1][0] == "D2" and caps[1][1].startswith("Отчёт дня 2. Игрок 1")
+        assert caps[0] == ("D1", "Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.")
+        assert caps[1][0] == "D2" and caps[1][1].startswith("Отчёт дня 2. <a href=\"tg://user?id=1\">U1</a>")
     sim.run(sc)
 
 
 # ================================================================ 3. сообщение о поражении в группу
 
 
-def _expected_failure(uid, streak):
+def _expected_failure(uid):
     from bot import messages as tx
-    from bot.config import settings
-    return tx.group_failure_report(
-        uid, xp_loss=settings.missed_day_xp_penalty, penalty_hours=settings.penalty_hours, streak_lost=streak
-    )
+    return tx.group_failure_report(tx.player_mention({"user_id": uid, "first_name": f"U{uid}"}))
 
 
 def test_failure_message_text_format():
     from bot import messages as tx
-    text = tx.group_failure_report(42, xp_loss=300, penalty_hours=48, streak_lost=7)
-    assert "Игрок 42 потерпел поражение." in text
-    assert "▸ Опыт: −300 XP" in text
-    assert "▸ Серия из 7 дней: сброшена" in text
-    assert "▸ Ограничение доступа: 48 ч" in text
-    assert "▸ Серия дней: сброшена" in tx.group_failure_report(42, 300, 48, 0)
-    assert "Серия из 1 дня:" in tx.group_failure_report(42, 300, 48, 1)
-    assert "Серия из 21 дня:" in tx.group_failure_report(42, 300, 48, 21)
-    assert "Серия из 11 дней:" in tx.group_failure_report(42, 300, 48, 11)
-    assert max(len(line) for line in text.splitlines()) < 40       # влезает в узкий пузырь
+    text = tx.group_failure_report(tx.player_mention({"user_id": 42, "first_name": "<Ник>"}))
+    assert text.split("\n") == [
+        "⚠️ 『 Уведомление Системы 』 ⚠️",
+        tx.SYSTEM_DIVIDER,
+        '<a href="tg://user?id=42">&lt;Ник&gt;</a> потерпел поражение.',
+        "Дневной квест провален.",
+    ]
+    assert ">u</a>" in tx.player_mention({"user_id": 1, "first_name": "", "username": "u"})
+    assert ">Игрок</a>" in tx.player_mention({"user_id": 1})
 
 
-def test_timeout_failure_sends_group_message_once_with_lost_streak():
+def test_timeout_failure_sends_group_message_once():
     async def sc(s):
         ch = await setup_quest(s)
         await s.db._conn.execute("UPDATE users SET xp = 500, streak = 6, consecutive_failures = 1 WHERE user_id = 1")
@@ -626,36 +622,33 @@ def test_timeout_failure_sends_group_message_once_with_lost_streak():
         await log(s, 1, ch["id"], "pushups", 4)
         await s.until(DEADLINE)
         assert await status_of(s, ch["id"]) == "expired"
-        assert group_texts(s) == [_expected_failure(1, 6)]
-        assert "Серия из 6 дней: сброшена" in group_texts(s)[0]
+        assert group_texts(s) == [_expected_failure(1)]
         assert (await user(s))["streak"] == 0
         await s.until(t(8, 5, day=24))                               # позже ничего не дублируется
         assert len(failure_reports(s)) == 1
     sim.run(sc)
 
 
-def test_give_up_failure_sends_group_message_with_lost_streak_and_card_to_player():
+def test_give_up_failure_sends_group_message_and_card_to_player():
     async def sc(s):
         ch = await setup_quest(s)
         await s.db._conn.execute("UPDATE users SET xp = 500, streak = 1, consecutive_failures = 1 WHERE user_id = 1")
         await s.db._conn.commit()
         await log(s, 1, ch["id"], "pushups", 4)
         await give_up_flow(s, ch)
-        assert group_texts(s) == [_expected_failure(1, 1)]
-        assert "Серия из 1 дня: сброшена" in group_texts(s)[0]
+        assert group_texts(s) == [_expected_failure(1)]
         personal = [kw["text"] for kw in s.bot.sent("send_message", 1) if "Ежедневное испытание провалено" in kw["text"]]
         assert len(personal) == 1                                    # личная карточка провала по-прежнему приходит
     sim.run(sc)
 
 
-def test_failure_on_zero_streak_says_streak_reset_without_number():
+def test_failure_on_zero_streak_sends_same_message():
     async def sc(s):
         ch = await setup_quest(s)
         await s.db._conn.execute("UPDATE users SET consecutive_failures = 1 WHERE user_id = 1")  # второй провал подряд
         await s.db._conn.commit()
         await give_up_flow(s, ch)
-        assert group_texts(s) == [_expected_failure(1, 0)]
-        assert "▸ Серия дней: сброшена" in group_texts(s)[0]
+        assert group_texts(s) == [_expected_failure(1)]
     sim.run(sc)
 
 
@@ -787,8 +780,7 @@ def test_two_failures_in_a_row_send_two_messages_and_auto_stop_still_works():
         assert (u["streak"], u["streak_frozen"], u["xp"]) == (0, 0, 4700) and u["penalty_until"]
         reports = failure_reports(s)
         assert len(reports) == 2
-        assert "Серия из 4 дней: заморожена" in reports[0] and "Штраф и ограничения: не наложены" in reports[0]
-        assert "Серия из 4 дней: сброшена" in reports[1] and "Ограничение доступа" in reports[1]
+        assert reports == [_expected_failure(1)] * 2
     sim.run(sc)
 
 

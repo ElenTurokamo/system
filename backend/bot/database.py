@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS users (
     failure_message_id   INTEGER,        -- id последнего сообщения-отчёта о провале (удаляется при новом квесте)
     params_screen        TEXT,           -- открытый экран физических параметров
     params_expires_at    TEXT,
+    guide_message_id     INTEGER,  -- гайд регистрации, ждущий автоудаления
+    params_offset        INTEGER DEFAULT 0,  -- прокрутка меню параметров
     guide_sent           INTEGER DEFAULT 0  -- PDF-гайд уже отправлен при регистрации (см. bot/guide.py)
 );
 
@@ -217,6 +219,8 @@ class Database:
             "streak_frozen": "INTEGER DEFAULT 0",  # серия заморожена первым провалом подряд (см. failure_policy)
             "params_screen": "TEXT",  # открытый экран физических параметров (см. bot/params.py)
             "params_expires_at": "TEXT",  # когда забытый экран закрывается сам
+            "guide_message_id": "INTEGER",  # гайд регистрации, ждущий автоудаления
+            "params_offset": "INTEGER DEFAULT 0",  # прокрутка меню параметров
             "guide_sent": "INTEGER DEFAULT 0",  # PDF-гайд уже отправлен при регистрации (см. bot/guide.py)
             "group_link": "TEXT",  # ссылка на привязанную группу для строки «Группа» в профиле
         }
@@ -350,6 +354,20 @@ class Database:
             (now_iso,),
         )
         return [row[0] for row in await cur.fetchall()]
+
+    async def set_params_offset(self, user_id: int, offset: int):
+        await self._conn.execute("UPDATE users SET params_offset = ? WHERE user_id = ?", (offset, user_id))
+        await self._conn.commit()
+
+    async def update_names(self, user_id: int, username: str, first_name: str):
+        """Актуализирует ник игрока (он показывается в профиле и в сообщениях группы)."""
+        cur = await self._conn.execute(
+            "UPDATE users SET username = ?, first_name = ? "
+            "WHERE user_id = ? AND (username IS NOT ? OR first_name IS NOT ?)",
+            (username, first_name, user_id, username, first_name),
+        )
+        if cur.rowcount:
+            await self._conn.commit()
 
     async def set_reg_state(self, user_id: int, state: str):
         await self._conn.execute("UPDATE users SET reg_state = ? WHERE user_id = ?", (state, user_id))
@@ -553,6 +571,10 @@ class Database:
     async def release_guide(self, user_id: int):
         """Возвращает право на отправку гайда (если отправка не удалась - попробуем при следующем /start)."""
         await self._conn.execute("UPDATE users SET guide_sent = 0 WHERE user_id = ?", (user_id,))
+        await self._conn.commit()
+
+    async def set_guide_message(self, user_id: int, message_id: Optional[int]):
+        await self._conn.execute("UPDATE users SET guide_message_id = ? WHERE user_id = ?", (message_id, user_id))
         await self._conn.commit()
 
     async def set_profile_message(self, user_id: int, chat_id: int, message_id: int):

@@ -132,38 +132,16 @@ async def apply_failure(
         )
 
     await challenge_render.close_failed_challenge(bot, challenge_id, card_text)
-    await post_failure_report(
-        bot,
-        user_id,
-        streak_lost=outcome.streak if outcome.penalized else 0,
-        forgiven=outcome.forgiven,
-        streak_saved=outcome.streak if outcome.forgiven else 0,
-        system_frozen=failure_stops_system(count),
-    )
+    await post_failure_report(bot, user_id)
     await profile.sync_profile_message(bot, user_id)
     return outcome
 
 
-async def post_failure_report(
-    bot: Bot,
-    user_id: int,
-    *,
-    streak_lost: int = 0,
-    forgiven: bool = False,
-    streak_saved: int = 0,
-    system_frozen: bool = False,
-) -> None:
+async def post_failure_report(bot: Bot, user_id: int) -> None:
     """
     Дополнительное сообщение в привязанную группу о провале испытания (таймаут или
-    "Сдаться"). Личная карточка провала игроку (messages.challenge_failed /
-    challenge_failed_frozen) приходит отдельно.
-
-      * forgiven=False - игрок потерпел поражение, наложен штраф, серия сброшена;
-        streak_lost - серия ДО сброса (messages.group_failure_report);
-      * forgiven=True - первый провал подряд: штрафа нет, серия заморожена;
-        streak_saved - сохранённая серия (messages.group_failure_frozen_report);
-      * system_frozen=True - провал, на котором замораживается Система: штрафа нет
-        (messages.group_failure_system_frozen_report).
+    "Сдаться"): только факт поражения (messages.group_failure_report). Личная карточка
+    провала игроку с последствиями приходит отдельно.
 
     Вызывать ровно из тех мест, где сработал условный UPDATE провала (apply_failure) - тогда
     дубля не будет. Любой сбой только логируется: кара/заморозка уже применены, и
@@ -174,17 +152,7 @@ async def post_failure_report(
         if not user or not user.get("group_id"):
             return
         group_id = user["group_id"]
-        if system_frozen:
-            text = tx.group_failure_system_frozen_report(user_id)
-        elif forgiven:
-            text = tx.group_failure_frozen_report(user_id, streak_saved=streak_saved)
-        else:
-            text = tx.group_failure_report(
-                user_id,
-                xp_loss=settings.missed_day_xp_penalty,
-                penalty_hours=settings.penalty_hours,
-                streak_lost=streak_lost,
-            )
+        text = tx.group_failure_report(tx.player_mention(user))
         await call_with_retries(
             lambda: bot.send_message(group_id, text),
             attempts=3,

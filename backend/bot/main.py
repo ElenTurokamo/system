@@ -9,7 +9,7 @@ from bot import profile
 from bot.config import settings
 from bot.database import db
 from bot.handlers import challenge, friends, group, misc, start, stats
-from bot.middlewares import CloseParamsOnCommandMiddleware, DeleteCommandsMiddleware
+from bot.middlewares import CloseParamsOnCommandMiddleware, DeleteCommandsMiddleware, RefreshNameMiddleware
 from bot.scheduler import setup_scheduler
 from bot.state_store import state
 from bot.utils import resume_pending_deletes
@@ -50,6 +50,8 @@ async def main():
         default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
     )
     dp = Dispatcher()
+    dp.message.outer_middleware(RefreshNameMiddleware())
+    dp.callback_query.outer_middleware(RefreshNameMiddleware())
     dp.message.middleware(DeleteCommandsMiddleware())
     dp.message.middleware(CloseParamsOnCommandMiddleware())
 

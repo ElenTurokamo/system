@@ -379,7 +379,7 @@ def test_profile_and_group_report_carry_the_eased_note_after_auto_finish():
         await s.until(DEADLINE)
 
         assert await status_of(s, ch["id"]) == "completed"
-        assert group_texts(s) == [f"Отчёт дня 5. Игрок 1 завершил испытание.\n\n{EASED_NOTE}"]
+        assert group_texts(s) == [f"Отчёт дня 5. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n{EASED_NOTE}"]
         p = await profile_text(s, 1)
         assert "✅ Вы выполнили сегодняшний квест." in p and EASED_NOTE in p
         assert "секретное" not in p
@@ -410,7 +410,7 @@ def test_photo_report_after_easing_has_the_note_and_no_secret_line():
         await log(s, 1, ch["id"], "reading", 15)
         await h.on_finish_challenge(_call(1, s.bot, f"finish:{ch['id']}"))
         caption = s.bot.sent("send_photo", GROUP)[0]["caption"]
-        assert caption == f"Отчёт дня 1. Игрок 1 завершил испытание.\n\n{EASED_NOTE}"
+        assert caption == f"Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n{EASED_NOTE}"
         assert "🌟" not in caption
     sim.run(sc)
 
@@ -429,7 +429,7 @@ def test_photo_sent_before_easing_goes_at_completion_with_the_note_in_its_captio
         await log(s, 1, ch["id"], "reading", 15)
         await h.on_finish_challenge(_call(1, s.bot, f"finish:{ch['id']}"))
         sent = s.bot.sent("send_photo", GROUP)
-        assert len(sent) == 1 and sent[0]["caption"] == f"Отчёт дня 1. Игрок 1 завершил испытание.\n\n{EASED_NOTE}"
+        assert len(sent) == 1 and sent[0]["caption"] == f"Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n{EASED_NOTE}"
         assert group_texts(s) == []                                                # отдельной пометки нет
         assert await status_of(s, ch["id"]) == "completed_with_photo"
     sim.run(sc)
@@ -538,7 +538,7 @@ def test_ease_then_deadline_completes_with_half_reward_when_halved_goals_are_met
         u = await s.db.get_user(1)
         assert u["xp"] - xp0 == eased_reward(xp_reward_for_challenge(EASE_UNLOCK_LEVEL))
         assert u["penalty_until"] is None and u["streak"] == 1
-        assert group_texts(s) == [f"Отчёт дня 1. Игрок 1 завершил испытание.\n\n{EASED_NOTE}"]
+        assert group_texts(s) == [f"Отчёт дня 1. <a href=\"tg://user?id=1\">U1</a> завершил испытание.\n\n{EASED_NOTE}"]
     sim.run(sc)
 
 

@@ -280,18 +280,43 @@ async def on_physical_input(message: Message, bot: Bot):
 
 @router.callback_query(F.data == "profile_params")
 async def profile_params(call: CallbackQuery, bot: Bot):
+    await db.set_params_offset(call.from_user.id, 0)  # из профиля меню открывается с начала
     await _open_screen(call, bot, "menu")
 
 
 @router.callback_query(F.data.startswith("params:"))
 async def on_params_navigation(call: CallbackQuery, bot: Bot):
     screen = call.data.split(":", 1)[1]
+    if screen in ("prev", "next"):
+        await _scroll_params(call, bot, -1 if screen == "prev" else 1)
+        return
     if screen == "close":
         await call.answer()
         await db.set_params_screen(call.from_user.id, None)
         await profile.sync_profile_message(bot, call.from_user.id)
         return
     await _open_screen(call, bot, screen)
+
+
+async def _scroll_params(call: CallbackQuery, bot: Bot, step: int) -> None:
+    user = await db.get_user(call.from_user.id)
+    if user:
+        offset = ((user.get("params_offset") or 0) + step) % len(kb.PARAMS_ITEMS)
+        await db.set_params_offset(call.from_user.id, offset)
+    await _open_screen(call, bot, "menu")
+
+
+@router.callback_query(F.data.startswith("params_time:"))
+async def on_params_time_chosen(call: CallbackQuery, bot: Bot):
+    """Быстрая смена времени из меню параметров - то же действие, что и /change_time."""
+    time_key = call.data.split(":", 1)[1]
+    user = await db.get_user(call.from_user.id)
+    if time_key not in settings.time_slots or not user or user.get("reg_state") != "done":
+        await call.answer()
+        return
+    await db.set_time_of_day(call.from_user.id, time_key)
+    await call.answer(f"Время обновлено: {time_of_day_label(time_key)} ✅")
+    await profile.open_params(bot, call.from_user.id, "menu", "✅ Время обновлено.")
 
 
 async def _open_screen(call: CallbackQuery, bot: Bot, screen: str) -> None:

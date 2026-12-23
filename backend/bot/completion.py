@@ -170,7 +170,7 @@ async def _post_group_report(
         secret = not eased and (
             bool(challenge.get("bonus_claimed")) or await db.physical_bonus_achieved(challenge_id)
         )
-        text = tx.photo_caption(report_day, user_id, physical_bonus_claimed=secret, eased=eased)
+        text = tx.photo_caption(report_day, tx.player_mention(user), physical_bonus_claimed=secret, eased=eased)
 
         if file_id:
             try:

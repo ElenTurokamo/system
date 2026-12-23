@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 from bot import messages as tx
+from bot import params
 from bot import profile
 from bot.config import time_of_day_short
 
@@ -31,16 +32,22 @@ def test_time_short():
     assert time_of_day_short("bogus") == "—"
 
 
-def test_profile_footer_and_done_marks_order():
+def test_profile_has_no_settings_block():
     text = profile.render_profile_text(_user(), quest_done_today=True, bonus_claimed_today=True)
     lines = text.split("\n")
     assert lines[-1] == "✅ Вы завершили секретное испытание."
     assert lines[-2] == "✅ Вы выполнили сегодняшний квест."
-    assert "Группа привязана" not in text and "Вечером" not in text
-    assert text.index("Серия:") < text.index("Отжимания") < text.index("Время испытаний")
-    assert text.index("Время испытаний") < text.index("Вы выполнили сегодняшний квест")
-    plain = profile.render_profile_text(_user()).split("\n")
-    assert plain[-2] == "⏰ Время испытаний: 🌇 19:00" and plain[-1].startswith('👥 Группа: <a href="https://t.me/c/1234567890/1">')
+    assert "Группа" not in text and "Время испытаний" not in text
+    assert text.index("Серия:") < text.index("Отжимания") < text.index("Вы выполнили сегодняшний квест")
+
+
+def test_params_menu_shows_time_and_group():
+    menu = params.render(_user(), "menu")[0]
+    assert "⏰ Время испытаний: <b>🌇 Вечером (19:00)</b>" in menu
+    assert '👥 Группа: <a href="https://t.me/c/1234567890/1">ссылка</a>' in menu
+    assert "👥 Группа: нет (напиши /bind_group в группе)" in params.render(_user(group_id=None), "menu")[0]
+    assert "👥 Группа: привязана" in params.render(_user(group_link=None), "menu")[0]
+    assert "Время испытаний: <b>—</b>" in params.render(_user(time_of_day=None), "menu")[0]
 
 
 def test_profile_stop_and_penalty_between_footer_and_done():
@@ -50,20 +57,16 @@ def test_profile_stop_and_penalty_between_footer_and_done():
     text = profile.render_profile_text(
         _user(is_stopped=1, penalty_until=until), quest_done_today=True, eased_today=True
     )
-    i = [text.index(x) for x in ("Группа:", "Штраф: новые испытания приостановлены", "Вы выполнили сегодняшний", "Система заморожена")]
+    i = [text.index(x) for x in ("Отжимания", "Штраф: новые испытания приостановлены", "Вы выполнили сегодняшний", "Система заморожена")]
     assert i == sorted(i)
     assert "До снятия: 47 ч 2" in text or "До снятия: 47 ч 3" in text
     assert "Смотреть контент" not in text and text.count("🚫") == 1
-    no_group = profile.render_profile_text(_user(group_id=None, group_link=None))
-    assert "👥 Группа: нет (напиши /bind_group в группе)" in no_group
-    assert profile.render_profile_text(_user(group_link=None)).endswith("👥 Группа: привязана")
-    assert profile.render_profile_text(_user(time_of_day=None)).count("Время испытаний: —") == 1
 
 
 def test_group_link_is_escaped_and_validated():
-    bad = profile.render_profile_text(_user(group_link='javascript:alert("x")'))
+    bad = params.group_line(_user(group_link='javascript:alert("x")'))
     assert "<a " not in bad and bad.endswith("привязана")
-    esc = profile.render_profile_text(_user(group_link='https://t.me/a"b&c'))
+    esc = params.group_line(_user(group_link='https://t.me/a"b&c'))
     assert 'href="https://t.me/a&quot;b&amp;c"' in esc
 
 

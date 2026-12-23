@@ -15,8 +15,8 @@ PDF-гайд игрока (data/guide.pdf) - отправка вместе с /h
   * /help - ОДНО сообщение: PDF с подписью-списком команд (лимит подписи 1024
     знака). Как и прочие ответы на команды, оно живёт ограниченное время, но
     дольше обычных (GUIDE_TTL_SECONDS): за 30 секунд гайд не успевают открыть;
-  * регистрация - отдельное сообщение, которое остаётся в чате; приходит один раз
-    за всё время (флаг users.guide_sent), ВЫШЕ первого шага регистрации;
+  * регистрация - отдельное сообщение, удаляется через 10 минут после её окончания;
+    приходит один раз за всё время (флаг users.guide_sent), ВЫШЕ первого шага регистрации;
   * если файла нет или Telegram недоступен - /help отвечает обычным текстом
     (как раньше), регистрация идёт дальше без гайда. Гайд - не критичная часть.
 """
@@ -33,12 +33,20 @@ from aiogram.types import FSInputFile, Message
 from bot.config import settings
 from bot.database import db
 from bot.state_store import state
-from bot.utils import replace_command_message, send_command_message, track_command_message
+from bot.utils import (
+    replace_command_message,
+    schedule_delete,
+    send_command_message,
+    track_command_message,
+)
 
 logger = logging.getLogger(__name__)
 
 GUIDE_PATH = Path(__file__).resolve().parent.parent / "data" / "guide.pdf"
 GUIDE_FILENAME = "Гайд по системе.pdf"
+
+# Через сколько секунд после окончания регистрации удаляется присланный в ней гайд.
+REGISTRATION_GUIDE_TTL_SECONDS = 600
 
 # Сколько секунд сообщение /help с гайдом остаётся в чате (обычные ответы - 30 с).
 GUIDE_TTL_SECONDS = 300
@@ -170,8 +178,7 @@ async def send_registration_guide(bot: Bot, user_id: int) -> bool:
     if not await db.claim_guide(user_id):
         return False
     try:
-        await send_guide(bot, user_id, REGISTRATION_CAPTION)
-        return True
+        msg = await send_guide(bot, user_id, REGISTRATION_CAPTION)
     except Exception as e:  # noqa: BLE001
         logger.warning("Не удалось отправить гайд при регистрации игроку %s: %s", user_id, e)
         try:
@@ -179,3 +186,24 @@ async def send_registration_guide(bot: Bot, user_id: int) -> bool:
         except Exception:  # noqa: BLE001
             logger.exception("Не удалось вернуть право на отправку гайда игроку %s", user_id)
         return False
+
+    try:
+        await db.set_guide_message(user_id, msg.message_id)
+    except Exception:  # noqa: BLE001 - гайд уже в чате, повторно не шлём
+        logger.exception("Не удалось запомнить сообщение с гайдом игрока %s", user_id)
+    return True
+
+
+async def schedule_registration_guide_delete(bot: Bot, user_id: int) -> None:
+    """
+    Вызывается по окончании регистрации. Срок удаления переживает перезапуск бота (см.
+    utils.schedule_delete). Сбой только логируется.
+    """
+    try:
+        user = await db.get_user(user_id)
+        if not user or not user.get("guide_message_id"):
+            return
+        schedule_delete(bot, user_id, user["guide_message_id"], REGISTRATION_GUIDE_TTL_SECONDS)
+        await db.set_guide_message(user_id, None)
+    except Exception:  # noqa: BLE001
+        logger.exception("Не удалось запланировать удаление гайда игрока %s", user_id)

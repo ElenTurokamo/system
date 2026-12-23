@@ -46,21 +46,21 @@ def render(user: dict, step: str, focuses: list[str], notice: str | None = None,
         markup = kb.focus_select_kb(focuses, back="reg_back:focus")
     elif step == "gender":
         labels = ", ".join(FOCUS_OPTIONS[f]["label"] for f in focuses)
-        body = f"🎯 Направления: {labels}\n\n🧬 Выбери свой пол."
+        body = f"🎯 Направления: {labels}\n\n{kb.GENDER_ICON} Выбери свой пол."
         markup = kb.gender_select_kb(user.get("gender"), back="reg_back:gender")
     elif step == "height":
-        body = f"🧬 Пол: {params.gender_text(user)}\n\n📏 Отправь свой рост в сантиметрах, например 180."
+        body = f"{kb.GENDER_ICON} Пол: {params.gender_text(user)}\n\n{kb.HEIGHT_ICON} Отправь свой рост в сантиметрах, например 180."
         keep = params.height_text(user) if user.get("height_cm") else None
         markup = kb.number_step_kb(step, keep)
     elif step == "weight":
-        body = f"📏 Рост: {params.height_text(user)}\n\n⚖️ Отправь свой вес в килограммах, например 72.5."
+        body = f"{kb.HEIGHT_ICON} Рост: {params.height_text(user)}\n\n{kb.WEIGHT_ICON} Отправь свой вес в килограммах, например 72.5."
         keep = params.weight_text(user) if user.get("weight_kg") is not None else None
         markup = kb.number_step_kb(step, keep)
     else:
         body = (
-            f"🧬 Пол: {params.gender_text(user)}\n"
-            f"📏 Рост: {params.height_text(user)}\n"
-            f"⚖️ Вес: {params.weight_text(user)}\n\n"
+            f"{kb.GENDER_ICON} Пол: {params.gender_text(user)}\n"
+            f"{kb.HEIGHT_ICON} Рост: {params.height_text(user)}\n"
+            f"{kb.WEIGHT_ICON} Вес: {params.weight_text(user)}\n\n"
             "👥 Последний шаг: привяжи бота к группе, чтобы прогресс публиковался там. "
             "Это можно сделать сейчас или позже командой /bind_group."
         )
