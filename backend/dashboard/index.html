@@ -18,7 +18,7 @@ pre{white-space:pre-wrap;margin:6px 0}.ERROR,.CRITICAL,.bad{color:#EF4444}.WARNI
 <header><strong>SOLO LEVELING SYSTEM</strong><span id="st"></span><span id="clock"></span><span id="live" class="bad">Нет связи</span></header>
 <nav></nav><main><div id="view"></div></main>
 <script>
-const $=i=>document.getElementById(i),tabs={overview:'Обзор',logs:'Логи',server:'Сервер',analytics:'Аналитика',containers:'Контейнеры',settings:'Настройки'};
+const $=i=>document.getElementById(i),tabs={overview:'Обзор',logs:'Логи',users:'Пользователи',server:'Сервер',analytics:'Аналитика',containers:'Контейнеры',settings:'Настройки'};
 let S={},L=[],H=[],paused=false,hours=1,I={},range=30,seen=null;
 const esc=s=>String(s??'—').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),gb=b=>(b/2**30).toFixed(2)+' ГБ',mb=b=>b==null?'—':(b/2**20).toFixed(1)+' МБ';
 const time=t=>new Date(t).toLocaleString('ru',{timeZone:'Asia/Almaty'}),dur=s=>`${s/86400|0} д ${s%86400/3600|0} ч ${s%3600/60|0} м`;
@@ -35,6 +35,7 @@ function draw(){
  document.querySelector('nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<a href="#${k}" class="${k==t?'on':''}">${v}</a>`).join('');
  $('st').innerHTML=!S.containers||S.failures?.containers?'Статус неизвестен':up?'<span class="ok">Бот Online</span>':'<span class="bad">Бот Offline</span>';
  if(t=='logs')return drawLogs();
+ if(t=='users')return drawUsers();
  let h=Object.keys(S.failures||{}).length?`<p class="bad">Нет данных от источников: ${esc(Object.keys(S.failures).join(', '))}. Ниже последние полученные значения.</p>`:'';
  h=`<h2>${tabs[t]}</h2>`+h; h+=`<p><small>Обновлено: ${S.at?time(S.at*1000):'—'}</small></p>`;
  if((t=='overview'||t=='server')&&s)h+=cards([['CPU',s.cpu+' %','Load '+s.load.join(' / '),s.cpu],['RAM',s.ram+' %',`${gb(s.ram_used)} занято, ${gb(s.ram_free)} свободно из ${gb(s.ram_total)}`,s.ram],['Диск',s.disk+' %',`${gb(s.disk_free)} свободно из ${gb(s.disk_total)}`,s.disk],['Swap',gb(s.swap_used),'из '+gb(s.swap_total)],['Uptime сервера',dur(s.uptime)]]);
@@ -55,8 +56,15 @@ function rows(){if(!$('q'))return;const at=id=>$(id).value?Date.parse($(id).valu
  $('n').textContent=`Из последних 1000 строк: ${L.length} сообщений. `+['INFO','WARNING','ERROR','CRITICAL'].map(k=>k+' '+L.filter(x=>x.level==k).length).join(', ');
  const open=new Set([...document.querySelectorAll('details[open]')].map(d=>d.dataset.k));
  $('rows').innerHTML=table(['Время','Уровень','Модуль','Сообщение'],r.slice(0,200).map(x=>`<tr class="${esc(x.level)}${x.fresh?' new':''}"><td>${time(x.ts)}</td><td>${esc(x.level)}</td><td>${esc(x.name)}</td><td><details data-k="${x.ts}" ${open.has(x.ts)?'open':''}><summary>${esc(x.msg.slice(0,120))}</summary><pre>${esc(x.msg+'\n'+x.trace)}</pre></details></td></tr>`))}
+let P=[];
+const ru={pushups:'Отжимания',squats:'Приседания',abs:'Пресс',pullups:'Подтягивания',running:'Бег',chess:'Шахматы',reading:'Чтение'};
+function drawUsers(){if($('uq'))return;$('view').innerHTML='<h2>Пользователи</h2><input id="uq" placeholder="Имя, username или ID"><div id="ul">Загрузка…</div>';$('uq').oninput=userRows;loadUsers()}
+async function loadUsers(){try{P=await get('/api/users');userRows()}catch{if($('ul'))$('ul').textContent='Не удалось прочитать базу бота.'}}
+function userRows(){if(!$('uq'))return;const q=$('uq').value.toLowerCase().replace('@',''),open=new Set([...document.querySelectorAll('#ul details[open]')].map(d=>d.dataset.k));
+ const r=P.filter(u=>`${u.first_name} ${u.username} ${u.user_id}`.toLowerCase().includes(q));
+ $('ul').innerHTML=`<p><small>Найдено: ${r.length}</small></p>`+table(['Пользователь','Уровень','XP','Серия','Успешно / провалено','Последняя активность'],r.map(u=>`<tr><td><details data-k="${u.user_id}" ${open.has(String(u.user_id))?'open':''}><summary>${esc(u.first_name)} ${u.username?'@'+esc(u.username):''}</summary><p>ID ${u.user_id}<br>Пол: ${esc(u.gender)}, рост: ${esc(u.height_cm)} см, вес: ${esc(u.weight_kg)} кг<br>Регистрация: ${esc(u.registered_at?.slice(0,10))}<br>Штраф до: ${esc(u.penalty_until?.slice(0,16).replace('T',' '))}<br>Всего испытаний: ${u.total}</p><p>${Object.entries(u.sums).map(([k,v])=>ru[k]+': '+esc(v)).join('<br>')}</p><p>${u.recent.map(c=>esc(c.started_at?.slice(0,10))+' '+esc(c.status)).join('<br>')}</p></details></td><td>${esc(u.level)}</td><td>${esc(u.xp)}</td><td>${esc(u.streak)}</td><td>${u.done} / ${u.failed}</td><td>${esc(u.last)}</td></tr>`))}
 async function get(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
-async function hist(){try{[H,I]=await Promise.all([get('/api/history?hours='+hours),get('/api/info')]);if(tab()!='logs'){document.activeElement.blur();draw()}}catch{}}
+async function hist(){try{[H,I]=await Promise.all([get('/api/history?hours='+hours),get('/api/info')]);if(tab()=='users')loadUsers();else if(tab()!='logs'){document.activeElement.blur();draw()}}catch{}}
 async function poll(){if(tab()=='logs'&&!paused)try{L=await get('/api/logs');const e=L.filter(x=>x.level=='ERROR'||x.level=='CRITICAL');e.forEach(x=>x.fresh=seen&&!seen.has(x.ts));seen=new Set([...(seen||[]),...e.map(x=>x.ts)]);rows()}catch{if($('n'))$('n').textContent='Логи недоступны: проверьте docker-proxy и контейнер бота.'}setTimeout(poll,3000)}
 const es=new EventSource('/api/stream');es.onopen=()=>{$('live').textContent='Live';$('live').className='ok'};es.onerror=()=>{$('live').textContent='Нет связи';$('live').className='bad'};
 es.onmessage=e=>{S=JSON.parse(e.data);if(document.activeElement.tagName!='SELECT')draw()};

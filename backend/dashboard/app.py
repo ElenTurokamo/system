@@ -50,7 +50,11 @@ SECRET=re.compile(r"\d{6,}:[\w-]{30,}|gh[pousr]_\w+|github_pat_\w+|(?<=://)[^/\s
 LINE=re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \| (\w+) \| (\S+) \| (.*)")
 async def logs(tail=1000,since=0):
     r=await docker.get("/containers/solo_leveling_bot/logs",params=dict(stdout=1,stderr=1,timestamps=1,tail=tail,since=since))
-    r.raise_for_status(); b=r.content; raw=b""; i=0
+    r.raise_for_status()
+    return await asyncio.to_thread(parse,r.content)
+
+def parse(b):
+    raw=bytearray(); i=0
     while i+8<=len(b):
         n=int.from_bytes(b[i+4:i+8],"big"); raw+=b[i+8:i+8+n]; i+=8+n
     out=[]
@@ -58,7 +62,7 @@ async def logs(tail=1000,since=0):
         ts,_,text=l.partition(" "); text=SECRET.sub("***",text); m=LINE.match(text)
         if m or not out or not (text.startswith((" ","Traceback")) or re.match(r"[\w.]*(Error|Exception)\b|During |The above |$",text)):
             out.append(dict(ts=ts,level=m[2] if m else "INFO",name=m[3] if m else "stderr",msg=m[4] if m else text,trace=""))
-        else: out[-1]["trace"]+=text+"\n"
+        elif len(out[-1]["trace"])<20000: out[-1]["trace"]+=text+"\n"
     return out
 
 def day(s):
@@ -121,11 +125,16 @@ async def collect():
         history("delete from e where t<?",time.time()-86400*KEEP)
         n+=1; await asyncio.sleep(5)
 
+def save_errors(found):
+    c=sqlite3.connect(HIST)
+    with c:
+        c.executemany("insert or ignore into e values(?,?,?,?)",[(x["ts"],datetime.fromisoformat(x["ts"][:19]+"+00:00").timestamp(),x["name"],x["msg"][:300]) for x in found if x["level"] in("ERROR","CRITICAL")])
+    n=c.execute("select count(*) from e where t>?",(time.time()-86400,)).fetchone()[0]; c.close(); return n
+
 async def count_errors():
-    for x in await logs("all",int(time.time())-86400):
-        if x["level"] in("ERROR","CRITICAL"):
-            history("insert or ignore into e values(?,?,?,?)",x["ts"],datetime.fromisoformat(x["ts"][:19]+"+00:00").timestamp(),x["name"],x["msg"][:300])
-    return history("select count(*) from e where t>?",time.time()-86400)[0][0]
+    now=int(time.time())
+    found=await logs(20000,max(prev.get("seen",0)-60,now-86400)); prev["seen"]=now
+    return await asyncio.to_thread(save_errors,found)
 
 async def life(app):
     t=asyncio.create_task(collect()); yield; t.cancel()
@@ -162,6 +171,21 @@ def api_history(hours:float=1):
     rows=history(f"select min(t),{cols} from m where t>? group by cast(t/? as int) order by 1",start,b)
     bad=dict(history("select cast(t/? as int),count(*) from e where t>? group by 1",b,start))
     return [dict(zip(["t",*keys],r),errors=bad.get(int(r[0]//b),0)) for r in rows]
+@app.get("/api/users")
+def users():
+    c=sqlite3.connect(f"file:{BOT_DB}?mode=ro",uri=True,timeout=3); c.row_factory=sqlite3.Row
+    q=lambda sql:[dict(r) for r in c.execute(sql)]
+    try:
+        U=q("select user_id,username,first_name,gender,height_cm,weight_kg,registered_at,level,xp,streak,penalty_until from users order by registered_at desc")
+        C=q("select user_id,status,started_at,completed_at from challenges order by id desc")
+        T={r["user_id"]:r for r in q("select user_id,sum(pushups) pushups,sum(squats) squats,sum(abs) abs,sum(pullups) pullups,sum(running) running,sum(chess) chess,sum(reading) reading,max(date) last from daily_stats group by user_id")}
+    finally: c.close()
+    for u in U:
+        mine=[x for x in C if x["user_id"]==u["user_id"]]; t=T.get(u["user_id"],{})
+        seen=[v[:10] for x in mine for v in (x["started_at"],x["completed_at"]) if v]+([t["last"]] if t.get("last") else [])
+        u.update(total=len(mine),done=sum((x["status"] or "").startswith("completed") for x in mine),failed=sum(x["status"] in("expired","gave_up") for x in mine),
+          last=max(seen,default=None),sums={k:v for k,v in t.items() if k not in("user_id","last")},recent=mine[:10])
+    return U
 @app.get("/api/info")
 def info():
     return dict(keep=KEEP,size=os.path.getsize(HIST),first=history("select min(t) from m")[0][0],
