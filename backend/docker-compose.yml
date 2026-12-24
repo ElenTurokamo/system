@@ -31,3 +31,50 @@ services:
       - ./data_ollama:/root/.ollama
     cpus: 3
     mem_limit: 2500m
+
+  # Панель мониторинга: docker compose --profile dashboard up -d --build
+  dashboard:
+    build: ./dashboard
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    environment:
+      - DASHBOARD_USER=${DASHBOARD_USER:-admin}
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
+      - RETENTION_DAYS=${RETENTION_DAYS:-30}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:8000"
+    volumes:
+      - ./data_storage:/data/bot:ro
+      - dashboard_history:/history
+      - /proc/stat:/host/stat:ro
+      - /proc/meminfo:/host/meminfo:ro
+      - /proc/loadavg:/host/loadavg:ro
+      - /proc/uptime:/host/uptime:ro
+      - /proc/1/net/dev:/host/netdev:ro
+      - /etc/hostname:/host/disk:ro
+    networks: [dashboard_front, dashboard_docker]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+    cpus: 0.5
+    mem_limit: 192m
+
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [dashboard_docker]
+    mem_limit: 64m
+
+networks:
+  dashboard_front:
+  dashboard_docker:
+    internal: true
+
+volumes:
+  dashboard_history:
